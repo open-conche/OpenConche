@@ -452,8 +452,9 @@ endif()
 choco_warnings(engine_tests)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   # GCC 12's -O2 inlining of std::variant<..., std::string> moves reports "maybe uninitialized" on correct code
-  # (MapStyle::append in test_sprite.cpp). Tests only: engine code keeps the warning.
-  target_compile_options(engine_tests PRIVATE -Wno-maybe-uninitialized)
+  # (MapStyle::append in test_sprite.cpp), and at -O3 "array bounds" and "string operation overflow" inside libstdc++
+  # for shared_ptr moves and vector inserts. Tests only: engine code keeps the warnings.
+  target_compile_options(engine_tests PRIVATE -Wno-maybe-uninitialized -Wno-array-bounds -Wno-stringop-overflow)
 endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Chocolatier-Decadence-Reforged/assets/cadi")
   add_test(NAME unit COMMAND engine_tests)

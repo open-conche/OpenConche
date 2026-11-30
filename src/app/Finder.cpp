@@ -524,6 +524,7 @@ FinderOutcome runGameFinder(Options& o, std::string& why, const FinderHost& host
   const gfx::text::TextLayout emptyMessage = makeText("No games added yet.", 12, kDim, 680, 14, true);
   const gfx::text::TextLayout supported = makeText(
       kFinderSupportedLine, kFinderSupportedSize, kDim, kFinderSupportedWidth, 12, true);
+  const gfx::text::TextLayout version = makeText("version " CHOCO_VERSION, 9, kDim, 680, 11, true);
   const gfx::text::TextLayout enhLabel =
       makeText(kFinderEnhancementsLabel, kFinderEnhancementsSize, kDim, 120, 12);
   const gfx::text::TextLayout enhLabelHot =
@@ -833,6 +834,7 @@ FinderOutcome runGameFinder(Options& o, std::string& why, const FinderHost& host
                                 : makeText(contextMessage(), 11, kDim, 680, 30, true);
     }
     footer.draw(*renderer, uiAtlas, {60, 552});
+    version.draw(*renderer, uiAtlas, {60, 586});
     window->endFrame();
     window->present();
     // The finder has no work to do between frames; a small sleep keeps it off the CPU (vsync may already do this).

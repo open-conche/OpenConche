@@ -887,13 +887,13 @@ Tbl windowStyle(bool displayCase = false, bool machines = false, bool secondCoun
   auto objects = tbl();  // what every customer copies
   objects->set("baseDir", "shop/");
   {
-    auto bubble = tbl();
-    bubble->set("name", "bubble").set("layer", 100.0);
+    auto thought = tbl();
+    thought->set("name", "bubble").set("layer", 100.0);
     auto bassets = tbl();
     bassets->set("bubble_single", assetGroup({entry("happy", "tab"), entry("content", "tab"), entry("neutral", "tab"), entry("annoyed", "tab"), entry("angry", "tab")}));
     bassets->set("transparent", assetGroup({entry("default", "tab")}));
-    bubble->set("assets", bassets);
-    objects->set("thought_bubble", bubble);
+    thought->set("assets", bassets);
+    objects->set("thought_bubble", thought);
     auto menu = tbl();
     menu->set("name", "menu").set("anchor", "menu");
     auto massets = tbl();

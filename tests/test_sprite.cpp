@@ -203,7 +203,12 @@ TEST_CASE("Sprite sheet frames draw the frame rectangle anchored at its "
   Pics pics;
   auto sheet = std::make_shared<gfx::SpriteSheet>();
   sheet->image = pics.tex("a");
-  sheet->frames = {{{0, 0, 10, 10}, {2, 3}, {}}, {{10, 0, 8, 6}, {4, 5}, {}}};
+  // Filled field by field: a nested initialiser list here crashes MSVC 14.44's optimiser (C1001).
+  sheet->frames.resize(2);
+  sheet->frames[0].src = {0, 0, 10, 10};
+  sheet->frames[0].reg = {2, 3};
+  sheet->frames[1].src = {10, 0, 8, 6};
+  sheet->frames[1].reg = {4, 5};
   Sprite s(0, "anim");
   s.sheet = sheet;
   s.pos = {50, 60};

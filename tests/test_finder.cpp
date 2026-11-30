@@ -308,8 +308,9 @@ TEST_CASE("bootFromLibrary: the switcher's click-to-boot and the re-pick fallbac
 
 TEST_CASE("the game library: save, load, every game kept, and a moved install") {
   const std::string home = tempRoot("library-home");
-  const std::string vanilla = vanillaAssets() ? vanillaAssets() : "";
-  const std::string reforged = reforgedAssets() ? reforgedAssets() : "";
+  // The library only stores paths, so without the games a made-up one will do: an empty path is no entry.
+  const std::string vanilla = vanillaAssets() ? vanillaAssets() : "/absent/vanilla";
+  const std::string reforged = reforgedAssets() ? reforgedAssets() : "/absent/reforged";
   const SavedHome restore(home);
   GameLibrary library;
   std::string error;
@@ -334,8 +335,8 @@ TEST_CASE("the game library: save, load, every game kept, and a moved install") 
   CHECK(loaded.path.find("openconche") != std::string::npos);  // the XDG leaf is lowercased (platform/UserDir.cpp)
 #endif
   CHECK(loaded.path.find("games.cfg") != std::string::npos);
-  // The saved choice booted from the library still validates (the real trees are present in this checkout).
-  if (!vanilla.empty()) {
+  // The saved choice booted from the library still validates; that needs the real tree.
+  if (vanillaAssets()) {
     Options o;
     CHECK(savedFinderChoice(o));
     CHECK(o.assetsDir == vanilla);

@@ -109,7 +109,7 @@ struct Cx : Mx {
     auto s = VStation::create(ctx, 0, kStationCounter);
     s->setHost(&shop);
     auto t = stationTable(id, kStationCounter, "start", {});
-    char name[16];
+    char name[24];
     std::snprintf(name, sizeof name, "station%02i", id);
     t->set("name", name);
     auto m = tbl();

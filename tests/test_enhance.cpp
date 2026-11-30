@@ -379,7 +379,7 @@ TEST_CASE("enhance: EnhanceSetText sets a TextEdit as typing would, running its 
                   e.lastError);
   auto* edit = dynamic_cast<ui::TextEditWindow*>(e.wm.findInTopModal("count"));
   REQUIRE(edit);
-  const int before = e.wm.pendingMessages();
+  const auto before = e.wm.pendingMessages();
   REQUIRE_MESSAGE(e.run("assert(EnhanceSetText('count', '42') == true)") == 0, e.lastError);
   CHECK(edit->text() == "42");
   CHECK(e.getNumber("gKeys") == 1);

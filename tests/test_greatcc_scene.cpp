@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -139,7 +140,7 @@ bool nearPt(gfx::PointF p, float x, float y) { return near(p.x, x) && near(p.y, 
 // ---- matrix and drawing ----
 
 TEST_CASE("scene matrix: rotation about a point, composition order, row-vector translation") {
-  const Mat3 r = Mat3::rotationAbout(10, 0, static_cast<float>(M_PI / 2));
+  const Mat3 r = Mat3::rotationAbout(10, 0, std::numbers::pi_v<float> / 2);
   CHECK(nearPt(r.apply({10, 0}), 10, 0));  // the centre stays
   CHECK(nearPt(r.apply({20, 0}), 10, 10));  // a quarter turn clockwise on a y-down screen
   const Mat3 t = Mat3::translation(5, 7);
@@ -176,7 +177,7 @@ TEST_CASE("scene draw: registration, flips and the sprite's matrix place the fra
   CHECK(nearPt(calls[0].vertices[0].pos, 96, 44));
   CHECK(nearPt(calls[0].vertices[2].pos, 116, 64));
   s->setScale(1, 1);
-  s->setRotation(0, 0, static_cast<float>(M_PI / 2));
+  s->setRotation(0, 0, std::numbers::pi_v<float> / 2);
   calls = e.drawn();
   CHECK(nearPt(calls[0].vertices[0].pos, 103, 48));  // (-2,-3) turned a quarter: (3,-2), then the position
 }
@@ -535,7 +536,7 @@ TEST_CASE("scene effects: alpha fades follow dt*max/duration, honour the delay a
   Scene e;
   auto s = e.sprite("still", "s");
   e.mgr.addObject(s);
-  auto in = std::make_shared<AlphaEffect>(true, 1.0f, 1000, -1, 200);
+  auto in = std::make_shared<AlphaEffect>(true, 1.0f, 1000, -1.0f, 200);
   s->addEffect(in);
   CHECK(s->alpha() == 0);  // start alpha 0 for a fade in
   e.at(1000);              // the first update has no elapsed time
@@ -597,7 +598,7 @@ TEST_CASE("scene effects: glow is a triangle wave drawn again, additive, and pro
   auto k = e.sprite("still", "k");
   p->addChild(k);
   e.mgr.addObject(p);
-  auto glow = std::make_shared<GlowEffect>(0.5f, 1000, -1, 0);
+  auto glow = std::make_shared<GlowEffect>(0.5f, 1000, -1.0f, 0.0f);
   p->addEffect(glow);
   CHECK(k->hasEffect(glow->id()));
   e.at(1000);
@@ -1420,7 +1421,7 @@ TEST_CASE("VObject: a looping function restarts through the base Stop and Play, 
 TEST_CASE("scene matrix: the scale multiplies the 2x2 part only, the rotation's translation is not scaled (Multiply2x2)") {
   Scene e;
   auto s = e.sprite("still", "s");
-  s->setRotation(10, 0, static_cast<float>(M_PI / 2));
+  s->setRotation(10, 0, std::numbers::pi_v<float> / 2);
   s->setScale(2, 2);
   s->setPosition({100, 0});
   CHECK(nearPt(s->localMatrix().apply({0, 0}), 110, -10));  // translation (10,-10) plus the position

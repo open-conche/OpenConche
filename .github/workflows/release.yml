@@ -1,6 +1,6 @@
 # Release archives for macOS (arm64), Windows (x64) and Linux (x86_64), built by GitHub from the tagged source.
 #
-# Push a tag named after the version in CMakeLists.txt (project(... VERSION 1.2) -> v1.2) and this builds the three
+# Push a tag named after the version in CMakeLists.txt (project(... VERSION 1.2) -> 1.2) and this builds the three
 # `dist` archives, signs a build-provenance attestation for each, and opens a draft release with them attached.
 # Run it by hand (Actions -> release -> Run workflow) to build and attest without making a release; the archives
 # are then on the run's page.
@@ -14,7 +14,7 @@ name: release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["[0-9]*"]
   workflow_dispatch:
 
 permissions:
@@ -77,7 +77,7 @@ jobs:
           shopt -s nullglob
           files=(build/release/dist/openconche-*.zip build/release/dist/openconche-*.tar.gz)
           [ ${#files[@]} -eq 1 ] || { echo "expected one archive, found: ${files[*]}"; exit 1; }
-          want="openconche-${GITHUB_REF_NAME#v}-"
+          want="openconche-${GITHUB_REF_NAME}-"
           case "$(basename "${files[0]}")" in
             "$want"*) ;;
             *) echo "tag $GITHUB_REF_NAME does not match $(basename "${files[0]}") (CMakeLists.txt VERSION)"; exit 1 ;;
@@ -116,7 +116,7 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            --title "OpenConche ${GITHUB_REF_NAME#v}" \
+            --title "OpenConche ${GITHUB_REF_NAME}" \
             --notes "Built from ${GITHUB_SHA} by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}.
 
           Check a download with: \`gh attestation verify <archive> -R ${GITHUB_REPOSITORY}\`"
