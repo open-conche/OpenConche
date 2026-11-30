@@ -8,6 +8,7 @@
 #include "ScriptHarness.h"
 #include "games/Registry.h"
 #include "games/choc3/PlayerSave.h"
+#include "platform/PathUtil.h"
 #include "sdk/Users.h"
 #include "script/ScriptHost.h"
 
@@ -161,6 +162,47 @@ TEST_CASE("users: bad names and safe folder names") {
   for (int i = 0; i < 3; ++i) CHECK(fs::exists(d.path / "profiles" / s.folder(i)));
   CHECK(s.folder(0).find('/') == std::string::npos);
   CHECK(s.name(0) == "../../evil");  // the display name is kept as given
+}
+
+TEST_CASE("users: folders keep accented letters and clash without regard to case or normal form") {
+  const std::string zoe = "Zo\xC3\xAB", upperZoe = "ZO\xC3\x8B", nfdZoe = "Zoe\xCC\x88";
+  CHECK(UserStore::sanitiseFolder(zoe) == zoe);
+  CHECK(UserStore::sanitiseFolder(nfdZoe) == zoe);
+  {
+    UserStore s("");
+    s.create(zoe);
+    s.create(upperZoe);
+    CHECK(s.folder(0) == zoe);
+    CHECK(s.folder(1) == upperZoe + "-2");
+  }
+  {
+    UserStore s("");
+    s.create(zoe);
+    s.create(nfdZoe);
+    CHECK(s.folder(1) == zoe + "-2");
+    CHECK(s.name(1) == nfdZoe);
+  }
+}
+
+TEST_CASE("users: a user dir with an accented path round-trips a save for an accented player") {
+  using choco::platform::pathFromUtf8;
+  const std::string zoe = "Zo\xC3\xAB";
+  TempDir d("accents");
+  const std::string root = choco::platform::pathToUtf8(d.path) + "/Chocolat\xC3\xA9 \xC3\xAB";
+  {
+    UserStore s(root);
+    s.create(zoe);
+    CHECK(s.folder(0) == zoe);
+    CHECK(s.saveSave("zoe save"));
+  }
+  CHECK(fs::exists(pathFromUtf8(root) / "profiles" / pathFromUtf8(zoe) / "save.txt"));
+  CHECK(slurp(pathFromUtf8(root) / "users.txt") == "choco3-users 1\ncurrent 0\n" + zoe + "\t" + zoe + "\n");
+  UserStore r(root);
+  CHECK(r.name(0) == zoe);
+  CHECK(r.folder(0) == zoe);
+  CHECK(r.loadSave() == "zoe save");
+  r.create("ZO\xC3\x8B");
+  CHECK(r.folder(1) == "ZO\xC3\x8B-2");
 }
 
 TEST_CASE("users: saves are written through a temporary file") {

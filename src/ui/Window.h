@@ -128,6 +128,9 @@ class Window {
   virtual bool onChar(const KeyEvent&) { return false; }
   // Text typed (UTF-8, from the platform's text input, one or more characters). Goes to the focus window and bubbles up.
   virtual bool onText(const std::string&) { return false; }
+  // Text still being composed (UTF-8; empty: nothing is pending). Goes to the focus window only; a window that showed one
+  // is sent the empty string when it stops being the focus.
+  virtual void onComposition(const std::string&) {}
   // The window became the manager's focus; `old` is the previous focus (0 if none).
   virtual void onSetFocus(WindowId old) { (void)old; }
   // True for a window that takes typed text (TextEdit): the platform's text input is on only while one has the focus.

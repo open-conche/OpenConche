@@ -118,6 +118,9 @@ Run scripts with `--headless --userdir <scratch dir> --script file`; `--script` 
     key <name>         SDL key name, optional modifiers: key alt+Return, key F11, key Escape. A printable key
                        (key a, key shift+a) also types its character into a focused text field
     type <text>        types the text (UTF-8, to the end of the line, no # comments) as OS text input would
+    compose <text>     the pending IME or dead-key composition (a dead key's ¨), as the OS reports it; with no text it
+                       ends. A following `type` commits. While one is pending, `key` Backspace, arrows, Return, Escape
+                       and the like are dropped
     lua <code>         runs the code in the game script, as the app's own DoLuaString does (a test hook)
     wait <ms>          simulated time in headless mode, real time otherwise
     screenshot <path>  PNG of the whole output, bars included

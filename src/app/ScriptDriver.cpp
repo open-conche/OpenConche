@@ -45,10 +45,13 @@ ParsedScript parseScript(const std::string& text) {
       c.y = static_cast<float>(y);
       return true;
     };
-    auto rest = [&](const char* what) {
+    auto restOfLine = [&]() {
       in >> std::ws;
       std::getline(in, c.text);
       while (!c.text.empty() && (c.text.back() == ' ' || c.text.back() == '\r' || c.text.back() == '\t')) c.text.pop_back();
+    };
+    auto rest = [&](const char* what) {
+      restOfLine();
       if (c.text.empty()) {
         fail("'" + cmd + "' needs " + what);
         return false;
@@ -86,6 +89,11 @@ ParsedScript parseScript(const std::string& text) {
       }
     }
     else if (cmd == "type") { c.kind = ScriptCommand::Kind::Type; good = rest("the text to type"); }
+    else if (cmd == "compose") {
+      c.kind = ScriptCommand::Kind::Compose;
+      restOfLine();
+      good = true;
+    }
     else if (cmd == "lua") { c.kind = ScriptCommand::Kind::Lua; good = rest("Lua code"); }
     else if (cmd == "screenshot-logical") { c.kind = ScriptCommand::Kind::ScreenshotLogical; good = rest("a path"); }
     else if (cmd == "screenshot") { c.kind = ScriptCommand::Kind::Screenshot; good = rest("a path"); }
@@ -349,6 +357,9 @@ void ScriptDriver::update(double nowMs) {
       case K::Type:
         input_.injectText(c.text);
         return;  // the text is delivered with this frame's events
+      case K::Compose:
+        input_.injectComposition(c.text);
+        return;
       case K::Lua:
         if (!luaRunner_) {
           diag::err("script line %d: 'lua' needs a script host\n", c.line);

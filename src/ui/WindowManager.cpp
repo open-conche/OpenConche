@@ -81,6 +81,7 @@ void WindowManager::popCreation() {
 
 ModalWindow& WindowManager::pushModal(const std::string& name) {
   cancelMouseState();
+  endComposition();
   modals_.back()->clock.pause(nowMs_);
   auto modal = std::make_unique<ModalWindow>(*this);
   ModalWindow& ref = *modal;
@@ -102,6 +103,7 @@ std::string WindowManager::idString(WindowId id) {
 
 void WindowManager::popTop() {
   cancelMouseState();
+  endComposition();
   std::unique_ptr<ModalWindow> m = std::move(modals_.back());
   modals_.pop_back();
   m->parent_ = nullptr;

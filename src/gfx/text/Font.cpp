@@ -1,5 +1,6 @@
 #include "gfx/text/Font.h"
 #include "app/Diagnostics.h"
+#include "gfx/text/Latin1.h"
 
 #include <algorithm>
 #include <atomic>
@@ -7,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <unordered_map>
 
 namespace choco::gfx::text {
 
@@ -14,6 +16,10 @@ namespace {
 
 constexpr std::size_t kHeader = 12, kRecord = 18;
 constexpr float kFixed = 1.0f / 128.0f;
+constexpr std::uint32_t kFirstLatin1Letter = 0xC0;
+// A non-empty outline program used by this many glyphs of one face is a placeholder, not a letter. In the shipped faces a
+// real outline serves five code points at most (hyphens, look-alikes) and a placeholder twelve or more.
+constexpr int kPlaceholderShare = 8;
 
 std::uint16_t rd16(const std::byte* p) {
   return static_cast<std::uint16_t>(std::to_integer<unsigned>(p[0]) | (std::to_integer<unsigned>(p[1]) << 8));
@@ -134,6 +140,16 @@ std::shared_ptr<const Font> Font::fromBytes(std::vector<std::byte> bytes, std::s
     if (m > 1.0f) f->scaleY_[i] = 1.0f / m;
   }
 
+  std::unordered_map<std::string_view, int> uses;
+  for (int i = 0; i < static_cast<int>(count); ++i)
+    if (const std::string_view p = f->program(i); p.size() > 1) ++uses[p];
+  for (std::uint32_t cp = kFirstLatin1Letter; cp <= 0xFF; ++cp) {
+    const int i = latin1::isLetter(cp) ? f->glyphIndex(cp) : -1;
+    if (i < 0) continue;
+    if (const std::string_view p = f->program(i); p.size() > 1 && uses[p] >= kPlaceholderShare)
+      f->placeholderLetters_ |= std::uint64_t{1} << (cp - kFirstLatin1Letter);
+  }
+
   std::string lower = name;
   std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   f->lithos_ = lower.find("lithos") != std::string::npos;
@@ -146,6 +162,25 @@ int Font::glyphIndex(std::uint32_t cp) const {
   auto it = std::lower_bound(glyphs_.begin(), glyphs_.end(), cp, [](const Rec& r, std::uint32_t v) { return r.cp < v; });
   if (it == glyphs_.end() || it->cp != cp) return -1;
   return static_cast<int>(it - glyphs_.begin());
+}
+
+std::string_view Font::program(int index) const {
+  return std::string_view(reinterpret_cast<const char*>(data_.data()) + programOffset(index), programLength(index));
+}
+
+bool Font::draws(std::uint32_t cp) const {
+  const int index = glyphIndex(cp);
+  if (index < 0) return false;
+  const std::string_view mine = program(index);
+  if (mine.size() <= 1) return false;
+  int uses = 0;
+  for (int i = 0; i < static_cast<int>(glyphCount()); ++i) uses += program(i) == mine;
+  return uses < kPlaceholderShare;
+}
+
+bool Font::drawsLetter(std::uint32_t cp) const {
+  if (latin1::isLetter(cp) && (placeholderLetters_ >> (cp - kFirstLatin1Letter) & 1) != 0) return false;
+  return has(cp);
 }
 
 GlyphMetrics Font::metrics(int index) const {

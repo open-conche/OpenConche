@@ -9,12 +9,14 @@
 #include <fstream>
 #include <sstream>
 
+#include "gfx/text/Latin1.h"
 #include "platform/PathUtil.h"
 #include "platform/UserDir.h"
 
 namespace choco::sdk {
 
 namespace fs = std::filesystem;
+namespace latin1 = gfx::text::latin1;
 
 namespace {
 
@@ -25,6 +27,8 @@ std::string asciiLower(std::string_view s) {
   for (char& c : r) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return r;
 }
+
+std::string folderKey(std::string_view folder) { return latin1::lower(latin1::composeNfc(folder)); }
 
 bool validUtf8(std::string_view s) {
   std::size_t i = 0;
@@ -166,7 +170,7 @@ bool UserStore::validName(std::string_view name) {
 
 std::string UserStore::sanitiseFolder(std::string_view name) {
   std::string r;
-  for (char ch : name) {
+  for (char ch : latin1::composeNfc(name)) {
     const unsigned char c = static_cast<unsigned char>(ch);
     if (c < 0x20 || c == 0x7F || std::string_view("<>:\"/\\|?*").find(ch) != std::string_view::npos) r += '_';
     else if (ch == '.' && !r.empty() && r.back() == '.') continue;  // collapse dot runs: no ".." inside a name
@@ -278,9 +282,9 @@ std::string UserStore::uniqueFolder(std::string_view name) const {
   const std::string base = sanitiseFolder(name);
   for (int n = 1;; ++n) {
     std::string cand = n == 1 ? base : base + "-" + std::to_string(n);
-    const std::string lower = asciiLower(cand);
+    const std::string key = folderKey(cand);
     bool clash = false;
-    for (const auto& u : users_) clash = clash || asciiLower(u.folder) == lower;
+    for (const auto& u : users_) clash = clash || folderKey(u.folder) == key;
     if (!clash && persistent()) {
       std::error_code ec;
       clash = fs::exists(platform::pathFromUtf8(root_) / "profiles" / platform::pathFromUtf8(cand), ec);

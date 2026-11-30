@@ -22,19 +22,30 @@ class GreatCCModule : public script::GameModule {
     // between). The original runs it unless the quitting flag is set; here a second close request while it is up quits. No exit save: progress
     // is committed as it changes. No window quirks. Strings are always the English table; the title is its `app_title`.
     static const script::GameProfile p{
-        "greatcc", "GreatChocolateChase", "AreQuitting",
-        "if AreQuitting() then PostMessage(CreateNamedMessage(kQuitNow, \"quit\")) "
-        "else table.insert(gCommandQueue, assert(loadfile(\"scripts/quitverify.lua\"))) end",
-        "scripts/quitverify.lua", "", "The Great Chocolate Chase",
-        /*versionFromTitle=*/false, /*pauseDialogOnFocusLoss=*/false, {}, "", "", {},
-        /*volumeDefaults=*/{750, 750, 750},
-        /*typingSound=*/{},
-        /*bootCursor=*/"cursor/chocolate_cursor_2",
-        /*mainloop=*/"scripts/mainloop.lua",
-        /*stringsPath=*/"strings/en/strings.xml",
-        /*titleString=*/"app_title",
-        /*bootCursorHotX=*/0, /*bootCursorHotY=*/0,
-        /*squaredGain=*/true};
+        .id = "greatcc",
+        .userDirName = "GreatChocolateChase",
+        .closeGlobal = "AreQuitting",
+        .closeRequest = "if AreQuitting() then PostMessage(CreateNamedMessage(kQuitNow, \"quit\")) "
+                        "else table.insert(gCommandQueue, assert(loadfile(\"scripts/quitverify.lua\"))) end",
+        .quitDialog = "scripts/quitverify.lua",
+        .exitSave = "",
+        .windowTitle = "The Great Chocolate Chase",
+        .versionFromTitle = false,
+        .pauseDialogOnFocusLoss = false,
+        .quirks = {},
+        .travelGlobal = "",
+        .quitGlobal = "",
+        .runViews = {},
+        .volumeDefaults = {750, 750, 750},
+        .typingSound = {},
+        .bootCursor = "cursor/chocolate_cursor_2",
+        .unicodeFields = {{"entername_name_textedit", "kIllegalNameChars"}},
+        .mainloop = "scripts/mainloop.lua",
+        .stringsPath = "strings/en/strings.xml",
+        .titleString = "app_title",
+        .bootCursorHotX = 0,
+        .bootCursorHotY = 0,
+        .squaredGain = true};
     return p;
   }
   // settings.xml game=chocolateshop (both the Windows install and the Mac bundle ship it); a tree without settings.xml is

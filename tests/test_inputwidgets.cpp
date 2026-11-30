@@ -29,6 +29,13 @@ struct Uploader : gfx::TextureUploader {
   void release(void* h) override { delete static_cast<int*>(h); }
 };
 
+std::shared_ptr<const gfx::text::Font> accentedFont() {
+  std::vector<gfx::text::GlyphSpec> glyphs;
+  for (std::uint32_t cp = 0x20; cp < 0x7f; ++cp) glyphs.push_back({cp, 60, {}});
+  for (std::uint32_t cp : {0xD7u, 0xE9u, 0xEBu}) glyphs.push_back({cp, 60, {}});
+  return gfx::text::Font::fromBytes(gfx::text::buildMvec(std::move(glyphs)), "accented");
+}
+
 // A manager with a text system, one modal to build into, and the button textures for sliders.
 struct Env {
   Uploader up;
@@ -38,6 +45,7 @@ struct Env {
   ui::WindowManager wm;
   ui::Window* modal = nullptr;
   Env() {
+    ts.fonts.setEmbedded(accentedFont());
     wm.setTextSystem(&ts);
     wm.setTextures(&cache);
     modal = &wm.pushModal("m");
@@ -196,6 +204,208 @@ TEST_CASE("TextEdit: enablewindow shows the named window only while the field ha
   CHECK_FALSE(ok.shown());
   t.typeCharacter("c");
   CHECK(ok.shown());
+}
+
+TEST_CASE("TextEdit: Delete hides the enablewindow target when it empties the field, and posts the change") {
+  Env e;
+  auto okOwned = std::make_unique<ui::PlaceholderWindow>(e.wm, "Window");
+  ui::Window& ok = e.modal->adoptFront(std::move(okOwned));
+  ok.setName("ok");
+  auto& t = e.edit(ui::MapStyle().set("enablewindow", std::string("ok")), "ab");
+  std::vector<int> types;
+  t.setPreEditHook([&](int type, int, bool) { types.push_back(type); });
+  t.editKey("Left");
+  t.editKey("Left");
+  types.clear();
+  const auto before = e.wm.pendingMessages();
+  t.editKey("Delete");
+  CHECK(ok.shown());
+  t.editKey("Delete");
+  CHECK(t.text().empty());
+  CHECK_FALSE(ok.shown());
+  CHECK(e.wm.pendingMessages() == before + 2);
+  t.editKey("Delete");
+  CHECK(e.wm.pendingMessages() == before + 2);
+  CHECK(types == std::vector<int>{1, 1, 5});
+}
+
+TEST_CASE("TextEdit: decomposed input is stored composed, also when the mark arrives on its own") {
+  Env e;
+  auto& u = e.edit(ui::MapStyle().set("utf8", 1.0).set("length", 3.0));
+  u.onText("Zoe\xCC\x88");
+  CHECK(u.text() == "Zo\xC3\xAB");
+  CHECK(u.caretByte() == 4);
+  u.setLabel("Zoe");
+  const std::size_t before = e.wm.pendingMessages();
+  u.onText("\xCC\x88");
+  CHECK(u.text() == "Zo\xC3\xAB");
+  CHECK(u.caretByte() == 4);
+  CHECK(e.wm.pendingMessages() == before + 1);
+  u.setLabel("eo");
+  u.editKey("Left");
+  u.onText("\xCC\x81");
+  CHECK(u.text() == "\xC3\xA9o");
+  CHECK(u.caretByte() == 2);
+  u.onText("\xCC\x81");
+  CHECK(u.text() == "\xC3\xA9o");
+  u.setLabel("");
+  u.onText("\xCC\x88");
+  CHECK(u.text().empty());
+  u.setLabel("a");
+  u.onText("\xCC\x88");
+  CHECK(u.text() == "a");
+  auto& placeholder = e.edit(ui::MapStyle().set("utf8", 1.0).set("clearinitial", 1.0), "Name e");
+  placeholder.onText("\xCC\x88");
+  CHECK(placeholder.text().empty());
+}
+
+TEST_CASE("TextEdit: a utf8 field refuses a character neither its font nor the default font has") {
+  Env e;
+  std::vector<int> types;
+  auto& u = e.edit(ui::MapStyle().set("utf8", 1.0).set("clearinitial", 1.0), "Name");
+  u.setPreEditHook([&](int type, int, bool) { types.push_back(type); });
+  CHECK_FALSE(u.typeCharacter("\xC5\x82"));
+  CHECK(u.text().empty());
+  CHECK(types == std::vector<int>{5});
+  CHECK(e.wm.pendingMessages() == 0);
+  CHECK(u.typeCharacter("\xC3\xAB"));
+  CHECK(u.text() == "\xC3\xAB");
+  auto& pw = e.edit(ui::MapStyle().set("password", 1.0).set("utf8", 1.0));
+  CHECK(pw.typeCharacter("\xC5\x82"));
+}
+
+TEST_CASE("TextEdit: a non-ASCII letter into a field without utf8 is refused, composed or not") {
+  Env e;
+  auto& a = e.edit({});
+  a.onText("Zo\xC3\xAB");
+  CHECK(a.text() == "Zo");
+  a.setLabel("Zo");
+  a.onText("e\xCC\x88");
+  CHECK(a.text() == "Zo");
+  a.setLabel("Zoe");
+  a.onText("\xCC\x88");
+  CHECK(a.text() == "Zoe");
+}
+
+TEST_CASE("TextEdit: enablewindow counts characters, so Backspace on a lone two-byte letter hides the window") {
+  Env e;
+  auto okOwned = std::make_unique<ui::PlaceholderWindow>(e.wm, "Window");
+  ui::Window& ok = e.modal->adoptFront(std::move(okOwned));
+  ok.setName("ok");
+  ok.setShown(false);
+  auto& t = e.edit(ui::MapStyle().set("utf8", 1.0).set("enablewindow", std::string("ok")));
+  t.typeCharacter("\xC3\xAB");
+  CHECK(ok.shown());
+  t.typeCharacter("\b");
+  CHECK(t.text().empty());
+  CHECK_FALSE(ok.shown());
+}
+
+namespace {
+
+struct Listed {
+  int asked = 0;
+  explicit Listed(Env& e) {
+    e.wm.setUnicodeFieldHook([this](const std::string& name, const std::string& ignore) {
+      ++asked;
+      return name == "entry" && ignore == "<>";
+    });
+  }
+};
+
+ui::MapStyle listedStyle() { return ui::MapStyle().set("ignore", std::string("<>")); }
+
+}  // namespace
+
+TEST_CASE("TextEdit: a Unicode field takes accented letters, composed or not, and holds length-1 characters") {
+  Env e;
+  Listed list(e);
+  auto& a = e.edit(listedStyle().set("length", 5.0));
+  a.onText("Zo\xC3\xAB");
+  CHECK(a.text() == "Zo\xC3\xAB");
+  CHECK(a.caretByte() == 4);
+  CHECK(a.typeCharacter("\xC3\xA9"));
+  CHECK_FALSE(a.typeCharacter("\xC3\xA9"));
+  CHECK_FALSE(a.typeCharacter("x"));
+  CHECK(a.text() == "Zo\xC3\xAB\xC3\xA9");
+  a.setLabel("");
+  a.onText("Zoe\xCC\x88!");
+  CHECK(a.text() == "Zo\xC3\xAB!");
+  a.setLabel("Zooe");
+  a.onText("\xCC\x88");
+  CHECK(a.text() == "Zoo\xC3\xAB");
+}
+
+TEST_CASE("TextEdit: a Unicode field refuses everything but Latin-1 letters through the reject key hit") {
+  Env e;
+  Listed list(e);
+  std::vector<int> types;
+  auto& a = e.edit(listedStyle().set("clearinitial", 1.0), "Name");
+  a.setPreEditHook([&](int type, int, bool) { types.push_back(type); });
+  CHECK_FALSE(a.typeCharacter("\xC3\x97"));
+  CHECK(types == std::vector<int>{5});
+  CHECK(a.text().empty());
+  CHECK_FALSE(a.typeCharacter("\xC5\x82"));
+  CHECK_FALSE(a.typeCharacter("\xCC\x88"));
+  CHECK_FALSE(a.typeCharacter("\xE9"));
+  CHECK(types == std::vector<int>(4, 5));
+  CHECK(a.text().empty());
+  CHECK(e.wm.pendingMessages() == 0);
+}
+
+TEST_CASE("TextEdit: a Unicode field takes a Latin-1 letter that no font has, and the caret counts it once") {
+  Env e;
+  Listed list(e);
+  auto& a = e.edit(listedStyle());
+  CHECK(a.typeCharacter("\xC3\x86"));
+  CHECK(a.typeCharacter("x"));
+  CHECK(a.text() == "\xC3\x86x");
+  a.editKey("Left");
+  CHECK(a.caretByte() == 2);
+  a.typeCharacter("\b");
+  CHECK(a.text() == "x");
+}
+
+TEST_CASE("TextEdit: a pending initial text does not count against a Unicode field's length") {
+  Env e;
+  Listed list(e);
+  auto& a = e.edit(listedStyle().set("clearinitial", 1.0).set("length", 3.0), "Nam\xC3\xA9");
+  CHECK(a.typeCharacter("\xC3\xAB"));
+  CHECK(a.text() == "\xC3\xAB");
+}
+
+TEST_CASE("TextEdit: a pending initial text does not count against a utf8 field's length") {
+  Env e;
+  auto& a = e.edit(ui::MapStyle().set("utf8", 1.0).set("clearinitial", 1.0).set("length", 4.0), "Name");
+  CHECK(a.typeCharacter("x"));
+  CHECK(a.text() == "x");
+}
+
+TEST_CASE("TextEdit: a field outside the Unicode list drops non-ASCII without a key hit, as before") {
+  Env e;
+  Listed list(e);
+  int hits = 0;
+  auto& wrong = e.edit(ui::MapStyle().set("ignore", std::string("<")).set("clearinitial", 1.0), "Name");
+  wrong.setPreEditHook([&](int, int, bool) { ++hits; });
+  CHECK_FALSE(wrong.typeCharacter("\xC3\xAB"));
+  CHECK(hits == 0);
+  CHECK(wrong.initialPending());
+  auto& other = e.edit(listedStyle());
+  other.setName("count");
+  CHECK_FALSE(other.typeCharacter("\xC3\xAB"));
+  CHECK(other.text().empty());
+  auto& full = e.edit(ui::MapStyle().set("length", 4.0));
+  full.setLabel("\xC3\xAB" "a");
+  CHECK_FALSE(full.typeCharacter("b"));
+}
+
+TEST_CASE("TextEdit: ASCII typing never asks about Unicode fields") {
+  Env e;
+  Listed list(e);
+  auto& a = e.edit(listedStyle());
+  a.typeText("Tester");
+  a.typeCharacter("\b");
+  CHECK(list.asked == 0);
 }
 
 TEST_CASE("TextEdit: typing posts kTextEditChanged and plays the typing sound") {
@@ -752,6 +962,23 @@ TEST_CASE("TextEdit: onkey runs once per character, in the script, and the label
   CHECK(e.getString("gAfter") == "new");
 }
 
+TEST_CASE("TextEdit: onkey runs for the Delete key, whether or not there is something to delete") {
+  HostEnv e;
+  REQUIRE(e.booted);
+  REQUIRE(e.run("do local t = { typename = 'TextEdit', name = 'ed', x = 0, y = 0, w = 100, h = 20, label = 'a', "
+                "onkey = function() gKeys = (gKeys or 0) + 1 end }; GenericCreate(t); PostCreate(t, 'TextEdit'); PopWindow() end") == 0);
+  auto* ed = dynamic_cast<TextEditWindow*>(e.wm.findInTopModal("ed"));
+  REQUIRE(ed);
+  e.wm.setFocus(ed->id());
+  e.wm.handleInput(keyEvent("Left"));
+  CHECK(e.getNumber("gKeys") == 0);
+  e.wm.handleInput(keyEvent("Delete"));
+  CHECK(ed->text().empty());
+  CHECK(e.getNumber("gKeys") == 1);
+  e.wm.handleInput(keyEvent("Delete"));
+  CHECK(e.getNumber("gKeys") == 2);
+}
+
 TEST_CASE("TextEdit: Enter and Tab reach the edit first, clear a placeholder, run onkey and still bubble") {
   HostEnv e;
   REQUIRE(e.booted);
@@ -906,4 +1133,105 @@ TEST_CASE("Rollover (Chocolatier 3 default): xOffset 0, no sound, no area") {
   REQUIRE(tip);
   CHECK(tip->parent()->rect().x == 315);
   CHECK(sounds.empty());
+}
+
+
+namespace {
+
+InputEvent compositionEvent(const std::string& s) {
+  InputEvent e;
+  e.type = InputEvent::Type::Composition;
+  e.text = s;
+  return e;
+}
+
+}  // namespace
+
+TEST_CASE("TextEdit: a composition is shown at the caret, is not part of the text and posts no change message") {
+  Env e;
+  Recorder* rec = new Recorder(e.wm);
+  e.modal->adoptFront(std::unique_ptr<ui::Window>(rec));
+  auto& edit = e.make<TextEditWindow>(*rec, ui::MapStyle().set("w", 200.0).set("h", 30.0).set("name", std::string("entry")));
+  e.wm.setFocus(edit.id());
+  edit.typeText("ab");
+  edit.editKey("Left");
+  e.wm.dispatchMessages();
+  rec->got.clear();
+  e.wm.handleInput(compositionEvent("\xc3\xab"));
+  CHECK(edit.preedit() == "\xc3\xab");
+  CHECK(edit.displayText() == "a\xc3\xab" "b");
+  CHECK(edit.text() == "ab");
+  CHECK(edit.label() == "ab");
+  CHECK(edit.caretByte() == 1);
+  CHECK(edit.detail().find("preedit=\"\xc3\xab\"") != std::string::npos);
+  e.wm.dispatchMessages();
+  CHECK(rec->got.empty());
+  e.wm.handleInput(compositionEvent(""));
+  CHECK(edit.displayText() == "ab");
+  e.wm.handleInput(compositionEvent("\xc3\xab"));
+  e.wm.handleInput(textEvent("\xc3\xab"));
+  CHECK(edit.preedit().empty());
+  CHECK(edit.displayText() == "ab");
+  e.wm.handleInput(compositionEvent("\xc3\xab"));
+  edit.setLabel("new");
+  CHECK(edit.preedit().empty());
+  CHECK(edit.displayText() == "new");
+}
+
+TEST_CASE("TextEdit: a composition is cleared when the field loses the focus, and a password field shows none") {
+  Env e;
+  auto& first = e.edit({});
+  auto& second = e.edit({});
+  e.wm.setFocus(first.id());
+  e.wm.handleInput(compositionEvent("x"));
+  e.wm.setFocus(first.id());
+  CHECK(first.displayText() == "x");
+  e.wm.setFocus(second.id());
+  CHECK(first.preedit().empty());
+  CHECK(first.displayText().empty());
+  e.wm.handleInput(compositionEvent("y"));
+  e.wm.pushModal("over");
+  CHECK(second.preedit().empty());
+  e.wm.handleInput(compositionEvent("z"));
+  CHECK(second.preedit().empty());
+  e.wm.popModal("over");
+  auto& pw = e.edit(ui::MapStyle().set("password", 1.0), "ab");
+  e.wm.setFocus(pw.id());
+  e.wm.handleInput(compositionEvent("c"));
+  CHECK(pw.displayText() == "**");
+}
+
+TEST_CASE("TextEdit: a composition stands in for a pending initial text without clearing it") {
+  Env e;
+  auto& edit = e.edit(ui::MapStyle().set("clearinitial", 1.0), "Name");
+  e.wm.setFocus(edit.id());
+  e.wm.handleInput(compositionEvent("x"));
+  CHECK(edit.displayText() == "x");
+  CHECK(edit.initialPending());
+  e.wm.handleInput(compositionEvent(""));
+  CHECK(edit.displayText() == "Name");
+}
+
+TEST_CASE("TextEdit: a spacing mark the faces do not draw is shown as its ASCII look-alike") {
+  Env e;
+  auto& edit = e.edit({});
+  e.wm.setFocus(edit.id());
+  e.wm.handleInput(compositionEvent("\xc2\xa8\xc2\xb4\xcb\x86\xcb\x9c\xe4\xb8\xad"));
+  CHECK(edit.displayText() == "\"'^~");
+}
+
+TEST_CASE("TextEdit: a modal's alt hotkey fires while an edit has the focus") {
+  Env e;
+  auto owned = std::make_unique<Recorder>(e.wm);
+  Recorder& rec = *owned;
+  e.modal->adoptFront(std::move(owned));
+  e.make<ui::ButtonWindow>(rec, ui::MapStyle().set("name", std::string("submit")));
+  static_cast<ui::ModalWindow*>(e.modal)->addHotkey("alt-s", "submit");
+  auto& edit = e.edit({});
+  e.wm.setFocus(edit.id());
+  InputEvent key = keyEvent("S");
+  key.key.alt = true;
+  e.wm.handleInput(key);
+  e.wm.dispatchMessages();
+  CHECK(rec.names == std::vector<std::string>{"submit"});
 }

@@ -45,6 +45,7 @@ struct InputEvent {
     Key,
     Wheel,              // x, y the pointer (logical), wheel the notches (positive = away from the user), inArea as for a click
     Text,               // key holds the typed UTF-8 text
+    Composition,        // key holds the pending IME or dead-key composition (UTF-8); empty means it ended
     FullscreenChanged,  // fullscreen holds the new state; x, y the output size if known (headless), else 0
     RenderReset,        // key holds "targets" or "device"
     Resized,            // the output size changed (user drag, maximise, OS fullscreen, script `resize`); x, y = the new
@@ -76,6 +77,8 @@ class InputInjector {
   virtual bool injectKey(const std::string& spec) = 0;
   // Typed text as the OS text input would deliver it (UTF-8). A printable key from injectKey also types its character.
   virtual void injectText(const std::string& utf8) { (void)utf8; }
+  // The pending composition as the OS would report it (a dead key's mark); empty ends it. Default: ignored.
+  virtual void injectComposition(const std::string& utf8) { (void)utf8; }
   // A mouse wheel turn of `notches` (signed, positive up) with the pointer at the logical position. Default: ignored.
   virtual void injectWheel(float lx, float ly, int notches) { (void)lx; (void)ly; (void)notches; }
   virtual void injectQuit() = 0;
@@ -119,6 +122,13 @@ class Window : public InputInjector {
   // is that field's rectangle in logical coordinates, so an IME can place its candidate list; ignored when `on` is false.
   void setTextInput(bool on, float lx = 0, float ly = 0, float lw = 0, float lh = 0);
   bool textInputActive() const { return textInput_; }
+  // Asks the OS to drop a pending composition (the focused field changed). SDL's Cocoa backend cannot: there the dead
+  // key stays pending in the system and the next key composes with it. Stopping text input also does this, and so does
+  // pollEvents when the window loses the focus, which also reports an empty Composition if one was pending.
+  //
+  // While a composition is pending, pollEvents drops a key-down of Backspace, Delete, Left, Right, Home, End, Return,
+  // Keypad Enter, Escape or Tab: such a key is the input method's.
+  void clearComposition();
   bool isFullscreen() const;
   // The fullscreen state last applied or reported: equal to isFullscreen() once the OS has finished the transition.
   // What a caller saves after its own toggle, since a desktop's transition (Spaces on macOS) can still be under way.
@@ -174,6 +184,7 @@ class Window : public InputInjector {
   void injectWindowMouseButton(float wx, float wy, bool down) override;
   bool injectKey(const std::string& spec) override;
   void injectText(const std::string& utf8) override;
+  void injectComposition(const std::string& utf8) override;
   void injectQuit() override;
   void injectForeground(bool fg) override;
   void injectResize(int w, int h) override;

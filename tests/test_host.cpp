@@ -69,6 +69,80 @@ TEST_CASE("host: boot sets the libraries, constants and prelude") {
   CHECK(e.getString("DumpTable") == "function");  // host.lua
 }
 
+TEST_CASE("host: the Unicode field hook matches a profile's field name against its global's current value") {
+  ui::WindowManager* wm = nullptr;
+  {
+    HostEnv e("poll");
+    REQUIRE(e.booted);
+    wm = &e.wm;
+    const auto& listed = wm->unicodeFieldHook();
+    REQUIRE(static_cast<bool>(listed));
+    CHECK_FALSE(listed("entry", ""));
+    REQUIRE(e.run("kIllegalNameChars = '<>'; kIllegalProductChars = '\\\\\\0x'") == 0);
+    CHECK(listed("entry", "<>"));
+    CHECK_FALSE(listed("entry", "<"));
+    CHECK_FALSE(listed("entry", ""));
+    CHECK_FALSE(listed("other", "<>"));
+    CHECK_FALSE(listed("product_name", "<>"));
+    CHECK(listed("product_name", std::string("\\\0x", 3)));
+    CHECK(listed("product_desc", std::string("\\\0x", 3)));
+    REQUIRE(e.run("kIllegalNameChars = 7") == 0);
+    CHECK_FALSE(listed("entry", "7"));
+    REQUIRE(e.run("kIllegalNameChars = '!'") == 0);
+    CHECK(listed("entry", "!"));
+    CHECK(lua_gettop(e.lua.L()) == 0);
+  }
+}
+
+TEST_CASE("host: each game's profile lists its Unicode fields, and the hook goes with the host") {
+  const auto fields = [](const char* id) {
+    std::string s;
+    if (const auto* m = choco::games::findModule(id))
+      for (const auto& f : m->profile().unicodeFields) s += std::string(f.window) + "=" + f.ignoreGlobal + " ";
+    return s;
+  };
+  CHECK(fields("choc3") ==
+        "entry=kIllegalNameChars product_name=kIllegalProductChars product_desc=kIllegalProductChars ");
+#ifdef CHOCO_GAME_CHOC1
+  CHECK(fields("choc1") == "text=kIgnoreBadNameChars name=kIgnoreBadSignChars ");
+#endif
+#ifdef CHOCO_GAME_CHOC2
+  CHECK(fields("choc2") == "namefield=kIgnoreBadNameChars nameedit=kIgnoreBadSignChars ");
+#endif
+#ifdef CHOCO_GAME_GREATCC
+  CHECK(fields("greatcc") == "entername_name_textedit=kIllegalNameChars ");
+#endif
+  ScriptEnv env(hostAssets("poll"));
+  {
+    ScriptHost host(env.ctx);
+    REQUIRE(host.boot());
+    CHECK(static_cast<bool>(env.wm.unicodeFieldHook()));
+  }
+  CHECK_FALSE(static_cast<bool>(env.wm.unicodeFieldHook()));
+}
+
+TEST_CASE("host: string.upper and string.lower map the Latin-1 letters too") {
+  HostEnv e("poll");
+  REQUIRE(e.booted);
+  REQUIRE_MESSAGE(e.run("up = string.upper('zo\\195\\171 \\195\\159 \\195\\191')\n"
+                        "method = ('\\195\\169clair'):upper()\n"
+                        "down = string.lower('\\195\\137CLAIR \\195\\151')\n"
+                        "ascii = string.upper('Ab-c9') .. string.lower('Ab-c9') .. string.upper(12)\n"
+                        "other = string.upper('\\197\\130\\0a')\n"
+                        "otherOk = tostring(other == '\\197\\130\\0A')\n"
+                        // No setlocale: the second byte of a grave a is a no-break space in some locales.
+                        "kept = string.gsub('\\195\\160', '%s+$', '')\n"
+                        "bad = tostring(pcall(string.upper, {}))") == 0,
+                  e.lastError);
+  CHECK(e.getString("up") == "ZO\xC3\x8B \xC3\x9F \xC3\xBF");
+  CHECK(e.getString("method") == "\xC3\x89" "CLAIR");
+  CHECK(e.getString("down") == "\xC3\xA9" "clair \xC3\x97");
+  CHECK(e.getString("ascii") == "AB-C9ab-c912");
+  CHECK(e.getString("otherOk") == "true");
+  CHECK(e.getString("kept") == "\xC3\xA0");
+  CHECK(e.getString("bad") == "false");
+}
+
 TEST_CASE("host: DebugOut, _ALERT, toparams") {
   HostEnv e("poll");
   REQUIRE_MESSAGE(e.run("DebugOut('LOAD', 12, nil, true, {})") == 0, e.lastError);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -17,8 +18,11 @@ namespace choco::ui {
 // simulated clock, and takes typed characters, Backspace, Delete and the arrow keys while it has the focus.
 //
 // Keys read: clearinitial, enablewindow, onkey, widthlimited, password, length (10), ignore, utf8, plus the Text keys
-// (the label is literal: the string table is off while a TextEdit builds). Not done yet: paste, Tab to the next edit,
-// and the check that a glyph exists in the font before accepting a UTF-8 character.
+// (the label is literal: the string table is off while a TextEdit builds). Typed text is composed to NFC, and a utf8
+// field takes a non-ASCII character only when its font or the default one has the glyph. A field in the game's Unicode
+// list also takes every Latin-1 letter, whatever its fonts have, and counts its length in characters; any other takes
+// ASCII only. A pending composition (a dead key's mark) is shown at the caret; it is not
+// part of the text. Not done yet: paste and Tab to the next edit.
 class TextEditWindow : public TextWindow {
  public:
   explicit TextEditWindow(WindowManager& wm);
@@ -37,6 +41,7 @@ class TextEditWindow : public TextWindow {
   bool onChar(const KeyEvent& ev) override;
   bool wantsTextInput() const override { return true; }
   bool onText(const std::string& utf8) override;
+  void onComposition(const std::string& utf8) override;
   void onSetFocus(WindowId old) override;
 
   // ---- state, for the window itself and for tests ----
@@ -45,18 +50,23 @@ class TextEditWindow : public TextWindow {
   bool password() const { return password_; }
   bool utf8Allowed() const { return utf8_; }
   int maxLength() const { return maxLen_; }
-  bool initialPending() const { return !cleared_; }
-  // The string the Text machinery lays out: the text, or one `*` per byte in a password field.
+  bool initialPending() const { return initialPending_; }
+  // The pending composition as the platform gave it (empty: none). A password field never shows it.
+  const std::string& preedit() const { return preedit_; }
+  // The string the Text machinery lays out: the text with the composition at the caret (instead of a pending initial text),
+  // or one `*` per byte in a password field.
   std::string displayText() const;
   // The caret is drawn only while this window has the focus and the blink phase says so: time % 800 < 401 hides it.
   static bool caretPhaseVisible(double nowMs);
 
-  // One typed character as OnUTF8Char handles it (`ch` is one UTF-8 character, or "\b" for Backspace). Returns true when
-  // the edit took it (inserted, deleted, or swallowed by `ignore`). Posts kTextEditChanged on success.
+  // One typed character as OnUTF8Char handles it (`ch` is one UTF-8 character, or "\b" for Backspace). A combining mark
+  // that composes with the character before the caret replaces it. Returns true when the edit took it (inserted,
+  // deleted, or swallowed by `ignore`). Posts kTextEditChanged on success.
   bool typeCharacter(std::string_view ch);
-  // The pre-edit hook (TTextEdit::KeyHit's override point): called for every key the edit evaluates, with the key's type (0
-  // insert, 1 edit such as Backspace, 5 reject), its character code (the first byte; 8 for Backspace, 0 when the key has none)
-  // and whether the edit accepted it. It runs while text() still holds the text from before the key.
+  // The pre-edit hook (TTextEdit::KeyHit's override point): called for every typed character and erase key the edit
+  // evaluates (not for caret movement), with the key's type (0 insert, 1 erase, 5 reject), its character code (the first
+  // byte; 8 for Backspace, 0 when the key has none) and whether the edit accepted it. It runs before the key changes the
+  // text, but after the key has cleared a pending initial text.
   using PreEditHook = std::function<void(int type, int ch, bool accepted)>;
   void setPreEditHook(PreEditHook hook) { preEdit_ = std::move(hook); }
   // Runs the hook as a key of this type and character would, without editing (the initial evaluation of a window that
@@ -73,9 +83,17 @@ class TextEditWindow : public TextWindow {
   bool editKey(const std::string& keyName);
 
  private:
-  enum KeyHitType { kInsert = 0, kEdit = 1, kReject = 5 };
-  // TCustomTextEdit::KeyHit: clears a pending initial text on the first call, then checks the type.
-  bool keyHit(KeyHitType type, std::string_view ch);
+  // Replace is an insert that takes the place of the character before the caret, so it needs no room. The hook sees it as
+  // an insert.
+  enum class KeyHit { Insert, Replace, Edit, Reject };
+  // What becomes of a typed character: Drop ignores it without a key hit, Swallow takes it and inserts nothing.
+  enum class Verdict { Drop, Swallow, Reject, Insert };
+  // TCustomTextEdit::KeyHit: clears a pending initial text, which moves the caret, then says whether the key is accepted.
+  bool keyHit(KeyHit kind, std::string_view ch);
+  Verdict judgeCharacter(std::string_view ch, bool replacing) const;
+  bool insertCharacter(std::string_view ch, bool replacing);
+  bool backspace();
+  void eraseCharacter(std::size_t from, std::size_t end);
   void clearInitial();
   void setText(std::string s);
   void testEnable(int delta);
@@ -83,14 +101,20 @@ class TextEditWindow : public TextWindow {
   void callOnKey();
   void refreshDisplay();
   std::size_t glyphIndexOfCaret() const;
-  static std::size_t charLengthAt(const std::string& s, std::size_t at);
+  std::string drawablePreedit(std::string_view preedit) const;
+  static std::size_t charLengthAt(std::string_view s, std::size_t at);
   static std::size_t prevCharStart(const std::string& s, std::size_t at);
-  int codePoints() const;
+  std::shared_ptr<const gfx::text::Font> fontFor(std::uint32_t cp) const;
+  std::uint32_t joinedWithPrevious(std::string_view ch) const;
   int textLimit() const;
+  bool unicodeField() const;
+  int heldCharacters() const;
+  bool atTextLimit() const;
 
   std::string text_;
   std::size_t caret_ = 0;  // byte offset
-  bool cleared_ = true;    // false while a clearinitial text is waiting for the first key or click
+  std::string preedit_, shownPreedit_;
+  bool initialPending_ = false;  // a clearinitial text is waiting for the first key or click
   bool password_ = false, utf8_ = false, widthLimited_ = false;
   int maxLen_ = 10;
   std::string ignore_, enableWindow_;

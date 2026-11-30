@@ -11,6 +11,7 @@
 
 #include "gfx/text/Font.h"
 #include "gfx/text/TextLayout.h"
+#include "platform/PathUtil.h"
 #include "script/AudioBridge.h"
 
 namespace choco::games::greatcc {
@@ -21,7 +22,7 @@ namespace {
 std::shared_ptr<const gfx::text::Font> findEmbeddedFont(const std::string& assetsRoot) {
   namespace fs = std::filesystem;
   std::error_code ec;
-  const fs::path root = fs::path(assetsRoot);
+  const fs::path root = platform::pathFromUtf8(assetsRoot);
   std::vector<fs::path> files;
   for (const fs::path& dir : {root / "..", root / ".." / ".." / "MacOS"}) {
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {

@@ -21,14 +21,27 @@ class Choc3Module : public script::GameModule {
  public:
   const script::GameProfile& profile() const override {
     static const script::GameProfile p{
-        "choc3", "Chocolatier3", "AskQuit", "AskQuit()", "", "if Player then Player:SaveGame() end", "Chocolatier",
-        /*versionFromTitle=*/false, /*pauseDialogOnFocusLoss=*/true, {},
-        "gTravelActive", "gQuitActive", {"ui/portview.lua", "ui/mapview.lua"},
-        /*volumeDefaults=*/{750, 650, 500},
-        /*typingSound=*/{"sfx/sfx_typing_", 4, ".ogg?group=1000"},
+        .id = "choc3",
+        .userDirName = "Chocolatier3",
+        .closeGlobal = "AskQuit",
+        .closeRequest = "AskQuit()",
+        .quitDialog = "",
+        .exitSave = "if Player then Player:SaveGame() end",
+        .windowTitle = "Chocolatier",
+        .versionFromTitle = false,
+        .pauseDialogOnFocusLoss = true,
+        .quirks = {},
+        .travelGlobal = "gTravelActive",
+        .quitGlobal = "gQuitActive",
+        .runViews = {"ui/portview.lua", "ui/mapview.lua"},
+        .volumeDefaults = {750, 650, 500},
+        .typingSound = {"sfx/sfx_typing_", 4, ".ogg?group=1000"},
         // ChocoThreeMain (0001001c) loads cursor/cursor through Content::LoadCursor and passes it to
         // TPlatform::SetCursor(1,1,0) right before BSGSoundInit: the skinned arrow from boot, like Chocolatier 1 and 2.
-        /*bootCursor=*/"cursor/cursor"};
+        .bootCursor = "cursor/cursor",
+        .unicodeFields = {{"entry", "kIllegalNameChars"},
+                          {"product_name", "kIllegalProductChars"},
+                          {"product_desc", "kIllegalProductChars"}}};
     return p;
   }
   bool claims(const assets::AssetFS&, const std::string& settingsGame, std::string& why) const override {

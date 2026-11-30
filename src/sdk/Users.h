@@ -36,8 +36,9 @@ class UserStore {
 
   // Display names must be valid UTF-8, 1 to 255 bytes and free of control characters.
   static bool validName(std::string_view name);
-  // A Windows-safe folder name for a display name: unsafe characters become '_', trailing dots and spaces are dropped,
-  // reserved device names are suffixed, at most 40 bytes (on a UTF-8 boundary). Never empty.
+  // A Windows-safe folder name for a display name: composed to NFC (accented letters are kept), unsafe characters become
+  // '_', trailing dots and spaces are dropped, reserved device names are suffixed, at most 40 bytes (on a UTF-8
+  // boundary). Never empty.
   static std::string sanitiseFolder(std::string_view name);
 
   // Adds a user, copies the current user's sound prefs to it and makes it current. Returns the new index, or -1 for an

@@ -9,6 +9,7 @@
 
 #include "assets/AssetFS.h"
 #include "gfx/RecordingRenderer.h"
+#include "gfx/text/Latin1.h"
 #include "gfx/text/TextLayout.h"
 
 using namespace choco::gfx;
@@ -837,11 +838,11 @@ TEST_CASE("layout: glyphs missing from the run font come from the default font")
   };
   CHECK(TextLayout::build("aq", s, 200, 100).glyphPositions().size() == 2);
   CHECK(countQuads(s, "aq") == 2);  // 'q' is drawn with a visible built-in glyph
-  CHECK(countQuads(s, "a\xc3\xa9") == 1);  // not in the built-in font either: nothing, and no width
+  CHECK(countQuads(s, "a\xc5\x82") == 1);
   TextStyle boxed = s;
   boxed.missingAsBox = true;  // engine UI: the built-in font's U+FFFD box, with the box's width
-  CHECK(countQuads(boxed, "a\xc3\xa9") == 2);
-  CHECK(TextLayout::build("a\xc3\xa9", boxed, 200, 100).glyphPositions().size() == 2);
+  CHECK(countQuads(boxed, "a\xc5\x82") == 2);
+  CHECK(TextLayout::build("a\xc5\x82", boxed, 200, 100).glyphPositions().size() == 2);
   CHECK(TextLayout::build("\\\\x\\<b>", s, 200, 100).glyphPositions().size() == 5);  // escaped: \, x, <, b, >
   TextStyle noCache = s;
   noCache.fonts = nullptr;
@@ -854,6 +855,115 @@ TEST_CASE("layout: glyphs missing from the run font come from the default font")
   // the fallback glyph is sized by its own font's metrics for the same line box
   auto g = TextLayout::build("aq", s, 200, 100).glyphPositions();
   CHECK(g[1].x - g[0].x == doctest::Approx(60 * limited->pixelScale(20)).epsilon(0.03));
+}
+
+namespace {
+
+std::shared_ptr<const Font> latinFont(std::vector<std::uint32_t> real, std::vector<std::uint32_t> shared = {}) {
+  std::vector<GlyphSpec> specs;
+  auto add = [&](std::uint32_t cp, float width) {
+    GlyphSpec g;
+    g.cp = cp;
+    g.advance = 60;
+    if (width > 0) g.contours = {rect(0, -75, width, cp == 'y' ? 25.0f : 0.0f)};
+    specs.push_back(std::move(g));
+  };
+  for (std::uint32_t cp = 0x20; cp < 0x7f; ++cp) add(cp, cp == ' ' ? 0.0f : 40.0f);
+  float width = 10;
+  for (std::uint32_t cp : real) add(cp, width += 1);
+  for (std::uint32_t cp : shared) add(cp, 50);
+  return Font::fromBytes(buildMvec(std::move(specs)), "latin");
+}
+
+const std::vector<std::uint32_t> kEight = {0xC0, 0xC1, 0xC9, 0xE0, 0xE1, 0xE9, 0xEB, 0xD7};
+
+}  // namespace
+
+TEST_CASE("font: letters that all share one placeholder outline are not drawn by the face") {
+  const auto boxes = latinFont({0xE7}, kEight);
+  REQUIRE(boxes);
+  for (std::uint32_t cp : kEight) {
+    CHECK(boxes->has(cp));
+    CHECK(boxes->drawsLetter(cp) == (cp == 0xD7));
+  }
+  CHECK(boxes->drawsLetter(0xE7));
+  CHECK_FALSE(boxes->drawsLetter(0xE8));
+  const auto seven = latinFont({}, {kEight.begin(), kEight.end() - 1});
+  CHECK(seven->drawsLetter(0xE9));
+  std::vector<GlyphSpec> blanks;
+  for (std::uint32_t cp : kEight) blanks.push_back({cp, 60, {}});
+  CHECK(Font::fromBytes(buildMvec(std::move(blanks)), "blank")->drawsLetter(0xE9));
+}
+
+TEST_CASE("font: the shipped faces' placeholder letters are told from real ones") {
+  const fs::path reforged = fs::path(CHOCO_REFORGED_ASSETS) / "fonts";
+  if (fs::exists(reforged)) {
+    for (const auto& entry : fs::directory_iterator(reforged)) {
+      if (entry.path().extension() != ".mvec") continue;
+      auto f = Font::fromBytes(readAll(entry.path()), entry.path().filename().string());
+      REQUIRE(f);
+      for (std::uint32_t cp = 0xC0; cp <= 0xFF; ++cp) CHECK_MESSAGE(f->drawsLetter(cp) == f->has(cp), f->name(), " ", cp);
+    }
+  }
+  choco::assets::AssetFS vanilla(CHOCO_VANILLA_ASSETS, "");
+  if (auto bytes = vanilla.readFile("fonts/choco3.mvec")) {
+    auto f = Font::fromBytes(std::move(*bytes), "fonts/choco3.mvec");
+    REQUIRE(f);
+    CHECK(f->has(0xFD));
+    for (std::uint32_t cp = 0xC0; cp <= 0xFF; ++cp)
+      if (latin1::isLetter(cp)) CHECK_MESSAGE(f->drawsLetter(cp) == (cp != 0xFD), cp);
+  }
+}
+
+TEST_CASE("layout: a Latin-1 letter comes from the run font, else the default font, else its ASCII spelling") {
+  const auto run = latinFont({0xE7}, kEight);
+  const auto drawsE = latinFont({0xE9});
+  FontCache withE, boxesOnly;
+  withE.setEmbedded(drawsE);
+  boxesOnly.setEmbedded(latinFont({}, kEight));
+  TextStyle s = style();
+  s.font = run;
+  s.fonts = &withE;
+  auto spell = [&](std::string_view text, int w = 400) {
+    std::string out;
+    for (auto& g : TextLayout::build(text, s, w, 200).glyphRuns({0, 0}))
+      out += g.font == run.get() ? 'r' : g.font == drawsE.get() ? 'd' : '?';
+    return out;
+  };
+  auto chars = [&](std::string_view text) {
+    std::vector<std::uint32_t> out;
+    for (auto& g : TextLayout::build(text, s, 400, 200).glyphPositions()) out.push_back(g.cp);
+    return out;
+  };
+  using Cps = std::vector<std::uint32_t>;
+  CHECK(spell("\xc3\xa7\xc3\xa9") == "rd");
+  CHECK(chars("\xc3\xa9") == Cps{0xE9});
+
+  s.fonts = &boxesOnly;
+  CHECK(spell("\xc3\xa9") == "r");
+  CHECK(chars("Zo\xc3\xab") == Cps{'Z', 'o', 'e'});
+  CHECK(chars("\xc3\x86\xc3\x9f\xc3\x9e") == Cps{'A', 'E', 's', 's', 'T', 'h'});
+  CHECK(TextLayout::build("\xc3\xa9x", s, 400, 100).glyphPositions()[1].x ==
+        TextLayout::build("ex", s, 400, 100).glyphPositions()[1].x);
+  CHECK(TextLayout::measure("\xc3\x86x", s, 400, 100, 0).w == TextLayout::measure("AEx", s, 400, 100, 0).w);
+  CHECK(chars("a\xc5\x82") == Cps{'a'});
+}
+
+TEST_CASE("layout: a letter folded into two glyphs is one caret position and is not split by wrapping") {
+  TextStyle s = style();
+  const auto l = TextLayout::build("a\xc3\x86""b", s, 400, 100);
+  const auto g = l.glyphPositions();
+  REQUIRE(g.size() == 4);
+  TextLayout::CaretPos c;
+  auto caretX = [&](std::size_t i) {
+    REQUIRE(l.caretAt(i, c));
+    return c.x;
+  };
+  CHECK(caretX(1) == g[1].x);
+  CHECK(caretX(2) == g[3].x);
+  CHECK(caretX(3) > g[3].x);
+  const auto wrapped = lineTexts(TextLayout::build("aa\xc3\x86", s, 33, 100));
+  CHECK(wrapped == std::vector<std::string>{"aa", "AE"});
 }
 
 TEST_CASE("layout: italic offset restarts on every wrapped line") {

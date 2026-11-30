@@ -56,6 +56,12 @@ class Font {
   // Index of the glyph for a code point, -1 if absent (binary search over the sorted table).
   int glyphIndex(std::uint32_t codepoint) const;
   bool has(std::uint32_t codepoint) const { return glyphIndex(codepoint) >= 0; }
+  // Whether the font really draws this Latin-1 letter: it lists it, with an outline of its own. Some faces list letters
+  // they were never given and point them all at one placeholder box; false for those.
+  // Only meaningful for latin1::isLetter code points; for any other it is has().
+  bool drawsLetter(std::uint32_t codepoint) const;
+  // The same question about any character, answered on each call: listed, not blank, and not the placeholder.
+  bool draws(std::uint32_t codepoint) const;
   std::uint32_t codepoint(int index) const { return glyphs_[static_cast<std::size_t>(index)].cp; }
   GlyphMetrics metrics(int index) const;
   // Outline of a glyph in font units; empty for a blank glyph such as the space.
@@ -64,6 +70,7 @@ class Font {
   // Byte offset of a glyph's outline program in the file and its length including the closing 08.
   std::uint32_t programOffset(int index) const { return glyphs_[static_cast<std::size_t>(index)].offset; }
   std::size_t programLength(int index) const;
+  std::string_view program(int index) const;
 
   // Font units. Ascent = -minY('W'); descent = max maxY over ASCII except '_' (see the RE notes, 1.3).
   float ascent() const { return ascent_; }
@@ -91,6 +98,7 @@ class Font {
   std::vector<float> scaleY_;
   float ascent_ = 1, descent_ = 0.25f;
   bool lithos_ = false;
+  std::uint64_t placeholderLetters_ = 0;
 };
 
 // Builds MVC4 bytes from hand-made outlines: tests, and the built-in fallback font. Values are font units and are

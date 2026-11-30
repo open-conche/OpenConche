@@ -1,5 +1,6 @@
 #include "gfx/text/TextLayout.h"
 #include "app/Diagnostics.h"
+#include "gfx/text/Latin1.h"
 
 #include <algorithm>
 #include <cctype>
@@ -48,6 +49,7 @@ struct PlacedGlyph {
   ColorF outlineColor;
   std::string link;  // id of the <a> it sits in; the link colour applies only while that link is hovered
   ColorF linkColor;
+  bool noCaretStop = false;
 };
 
 struct Line {
@@ -67,23 +69,6 @@ std::string lowerCopy(std::string_view s) {
   std::string r(s);
   std::transform(r.begin(), r.end(), r.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   return r;
-}
-
-// Decodes one code point at s[pos], advancing pos. No validation of continuation bytes beyond staying in range.
-std::uint32_t decodeUtf8(std::string_view s, std::size_t& pos) {
-  const auto b0 = static_cast<unsigned char>(s[pos]);
-  int extra = 0;
-  std::uint32_t cp = b0;
-  if (b0 >= 0xf0) extra = 3, cp = b0 & 0x07;
-  else if (b0 >= 0xe0) extra = 2, cp = b0 & 0x0f;
-  else if (b0 >= 0xc0) extra = 1, cp = b0 & 0x1f;
-  else if (b0 >= 0x80) {
-    ++pos;
-    return b0;  // a stray continuation byte stands for itself
-  }
-  ++pos;
-  for (int i = 0; i < extra && pos < s.size(); ++i, ++pos) cp = (cp << 6) | (static_cast<unsigned char>(s[pos]) & 0x3f);
-  return cp;
 }
 
 struct Attrs {
@@ -259,21 +244,47 @@ class Builder {
     return style_.fonts ? style_.fonts->defaultFont() : builtinFont();
   }
 
+  struct Resolved {
+    std::shared_ptr<const Font> font;
+    int glyph = -1;
+    std::uint32_t cp = 0;
+  };
+
+  Resolved resolve(std::uint32_t cp) const {
+    Resolved r{fe().font, fe().font->glyphIndex(cp), cp};
+    if (r.glyph >= 0) return r;
+    r.font = fallbackFont();
+    r.glyph = r.font->glyphIndex(cp);
+    if (r.glyph < 0 && style_.missingAsBox) {
+      r.font = builtinFont();
+      r.glyph = r.font->glyphIndex(0xFFFD);
+    }
+    return r;
+  }
+
+  int resolveCharacter(std::uint32_t cp, Resolved (&out)[2]) const {
+    if (latin1::isLetter(cp)) {
+      for (const std::shared_ptr<const Font>& font : {fe().font, fallbackFont()}) {
+        if (!font->drawsLetter(cp)) continue;
+        out[0] = {font, font->glyphIndex(cp), cp};
+        return 1;
+      }
+      int n = 0;
+      for (char c : latin1::asciiFold(cp)) {
+        out[n] = resolve(static_cast<unsigned char>(c));
+        if (out[n].glyph >= 0) ++n;
+      }
+      return n;
+    }
+    out[0] = resolve(cp);
+    return out[0].glyph >= 0 ? 1 : 0;
+  }
+
   bool addGlyph(std::uint32_t cp, std::size_t, std::size_t after) {
     const FontEntry& f = fe();
-    std::shared_ptr<const Font> font = f.font;
-    int gi = font->glyphIndex(cp);
-    if (gi < 0) {  // the engine's default font takes over for characters the run's font lacks
-      font = fallbackFont();
-      gi = font->glyphIndex(cp);
-      if (gi < 0 && style_.missingAsBox) {
-        font = builtinFont();
-        gi = font->glyphIndex(0xFFFD);
-      }
-      if (gi < 0) return true;  // in neither font: no width, nothing drawn
-    }
-    const GlyphMetrics m = font->metrics(gi);
-    const double sQ = static_cast<double>(font->pixelScale(static_cast<float>(f.size))) * 4.0;
+    Resolved parts[2];
+    const int count = resolveCharacter(cp, parts);
+    if (count == 0) return true;
 
     if (cp == ' ' && x_ != 0.0) {
       cand_.valid = true;
@@ -284,23 +295,32 @@ class Builder {
       cand_.italic = lineItalic_;
     }
 
-    // Turning italic on or off shifts the pen; the "previous" flag restarts with every line (RE 3.4, item 7).
-    double italicShift = 0;
-    if (st_.italic != lineItalic_) italicShift = sQ / 3.0 * (lineItalic_ ? font->ascent() : font->descent());
-
     const bool first = cur_.g.empty();
-    const double x = x_ + corr_ + italicShift;
-    const double pad = first ? -sQ * m.minX + 4.0 : cur_.startPad;
-    double w, newCorr = 0;
-    if (m.maxX <= m.advance) {
-      w = m.advance * sQ;
-    } else {
-      w = m.maxX * sQ;
-      newCorr = sQ * (m.advance - m.maxX);
+    double xs[2] = {}, ws[2] = {};
+    double pad = cur_.startPad, xEnd = x_, newCorr = corr_;
+    for (int i = 0; i < count; ++i) {
+      const Resolved& part = parts[i];
+      const GlyphMetrics m = part.font->metrics(part.glyph);
+      const double sQ = static_cast<double>(part.font->pixelScale(static_cast<float>(f.size))) * 4.0;
+      // Turning italic on or off shifts the pen; the "previous" flag restarts with every line (RE 3.4, item 7).
+      double italicShift = 0;
+      if (i == 0 && st_.italic != lineItalic_)
+        italicShift = sQ / 3.0 * (lineItalic_ ? part.font->ascent() : part.font->descent());
+
+      xs[i] = xEnd + newCorr + italicShift;
+      const bool leads = first && i == 0;
+      if (leads) pad = -sQ * m.minX + 4.0;
+      newCorr = 0;
+      if (m.maxX <= m.advance) {
+        ws[i] = m.advance * sQ;
+      } else {
+        ws[i] = m.maxX * sQ;
+        newCorr = sQ * (m.advance - m.maxX);
+      }
+      // The first glyph's left-bearing pad is part of the pen (so of the line width); glyphs are placed without it
+      // and the alignment offset adds it back.
+      xEnd = xs[i] + (leads ? pad : 0.0) + ws[i];
     }
-    // The first glyph's left-bearing pad is part of the pen (so of the line width); glyphs are placed without it
-    // and the alignment offset adds it back.
-    const double xEnd = x + (first ? pad : 0.0) + w;
     const int leftOut = first ? st_.outline : cur_.leftOutline;
     const bool overflow = std::lround(static_cast<double>(leftOut + 1 + st_.outline) * 4.0 + xEnd) > 4L * boxW_;
     // Chocolatier 1: the string's last glyph stays on the line when no space candidate exists (the line then ends after it).
@@ -326,27 +346,30 @@ class Builder {
       cur_.leftOutline = st_.outline;
       cur_.justify = effectiveJustify();
     }
-    PlacedGlyph g;
-    g.font = font;
-    g.glyph = gi;
-    g.cp = cp;
-    g.x = first ? x : x - cur_.startPad;
-    g.width = w;
-    g.size = static_cast<float>(f.size);
-    g.color = f.color;
-    g.bold = st_.bold;
-    g.italic = st_.italic;
-    g.underline = st_.underline;
-    g.outline = st_.outline;
-    g.outlineColor = st_.outlineColor;
-    if (st_.link) {
-      g.link = st_.linkId;
-      g.linkColor = st_.linkColor;
+    for (int i = 0; i < count; ++i) {
+      PlacedGlyph g;
+      g.font = parts[i].font;
+      g.glyph = parts[i].glyph;
+      g.cp = parts[i].cp;
+      g.x = first && i == 0 ? xs[i] : xs[i] - cur_.startPad;
+      g.width = ws[i];
+      g.size = static_cast<float>(f.size);
+      g.color = f.color;
+      g.bold = st_.bold;
+      g.italic = st_.italic;
+      g.underline = st_.underline;
+      g.outline = st_.outline;
+      g.outlineColor = st_.outlineColor;
+      if (st_.link) {
+        g.link = st_.linkId;
+        g.linkColor = st_.linkColor;
+      }
+      g.noCaretStop = i > 0;
+      cur_.baseline = std::max(cur_.baseline, parts[i].font->baseline(static_cast<float>(f.size)));
+      cur_.g.push_back(std::move(g));
     }
-    cur_.g.push_back(std::move(g));
     cur_.rightOutline = st_.outline;
     cur_.height = std::max(cur_.height, f.size);
-    cur_.baseline = std::max(cur_.baseline, font->baseline(static_cast<float>(f.size)));
     x_ = xEnd;
     corr_ = newCorr;
     lineItalic_ = st_.italic;
@@ -603,11 +626,13 @@ bool TextLayout::caretAt(std::size_t glyphIndex, CaretPos& out) const {
   if (impl_->lines.empty()) return false;
   std::size_t seen = 0;
   for (const Line& l : impl_->lines) {
-    if (glyphIndex < seen + l.g.size()) {
-      out = {l.x0 + static_cast<float>(l.g[glyphIndex - seen].x / 4.0), l.top, static_cast<float>(l.height)};
-      return true;
+    for (const PlacedGlyph& g : l.g) {
+      if (g.noCaretStop) continue;
+      if (seen++ == glyphIndex) {
+        out = {l.x0 + static_cast<float>(g.x / 4.0), l.top, static_cast<float>(l.height)};
+        return true;
+      }
     }
-    seen += l.g.size();
   }
   const Line& last = impl_->lines.back();
   float x = last.x0;

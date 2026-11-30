@@ -155,6 +155,12 @@ class WindowManager : public WindowQuery {
   using TextLimitHook = std::function<int(const std::string& name, int length, const std::string& ignore)>;
   void setTextLimitHook(TextLimitHook f) { textLimitHook_ = std::move(f); }
   const TextLimitHook& textLimitHook() const { return textLimitHook_; }
+  // Unicode field hook: consulted by a TextEdit that is neither utf8 nor password, only about non-ASCII text, with the
+  // field's name and its `ignore` string. True means the field takes accented Latin letters. Installed by the script
+  // layer from the game's profile.
+  using UnicodeFieldHook = std::function<bool(const std::string& name, const std::string& ignore)>;
+  void setUnicodeFieldHook(UnicodeFieldHook f) { unicodeFieldHook_ = std::move(f); }
+  const UnicodeFieldHook& unicodeFieldHook() const { return unicodeFieldHook_; }
   // The button the command hook is being consulted for (null outside the call); a hook identifies an unnamed button by it.
   const ButtonWindow* hookedButton() const { return hookedButton_; }
   void setHookedButton(const ButtonWindow* b) { hookedButton_ = b; }
@@ -345,6 +351,8 @@ class WindowManager : public WindowQuery {
   bool legacyCancelDefault_ = false;
   void routeKey(const InputEvent& ev);
   void routeText(const InputEvent& ev);
+  void routeComposition(const InputEvent& ev);
+  void endComposition();
   void postPressAnyKey(const std::string& name);
   void cancelMouseState();
 
@@ -381,6 +389,7 @@ class WindowManager : public WindowQuery {
   TextFileReader textFileReader_;
   std::set<std::string> placeholderSeen_;
   WindowId focus_ = 0;
+  WindowId composingWindow_ = 0;
   WindowId hover_ = 0;
   std::vector<WindowId> mouseListeners_;
   std::function<bool()> overlayMouse_;
@@ -394,6 +403,7 @@ class WindowManager : public WindowQuery {
   std::function<bool(const InputEvent&)> inputFilter_;
   WheelHook wheelHook_;
   TextLimitHook textLimitHook_;
+  UnicodeFieldHook unicodeFieldHook_;
   CommandHook commandHook_;
   const ButtonWindow* hookedButton_ = nullptr;
   std::function<bool(const Message&)> messageHook_;

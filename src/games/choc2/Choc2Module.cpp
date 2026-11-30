@@ -16,15 +16,24 @@ class Choc2Module : public script::GameModule {
     // your progress and quit?" (confirm_quit) yet QuitGame only posts kQuitNow and never calls SaveGame, so the save must be
     // the quit handler's: the exit save runs gSim:SaveGame() (inferred; a real session showed no save on Pause > Quit, and
     // the last autosave, up to 4 minutes old, came back with a finished mission active again).
-    static const script::GameProfile p{"choc2", "Chocolatier2", "QuitGame", "QuitGame()", "ui/yndialog.lua",
-                                       "if gSim then gSim:SaveGame() end", "Chocolatier 2",
-                                       /*versionFromTitle=*/true, /*pauseDialogOnFocusLoss=*/false,
-                                       {/*fallThroughPoint=*/true, /*popupFader=*/true, /*cancelDefault=*/true,
-                                        /*spriteHitAlpha=*/192, /*rollover=*/true},
-                                       "gTravelActive", "gQuitActive", {"ui/portview.lua", "ui/mapview.lua"},
-                                       /*volumeDefaults=*/{750, 750, 750},
-                                       /*typingSound=*/{},
-                                       /*bootCursor=*/"image/cursor"};  // the C2 Main sets the arrow after the window title (TTexture::GetSimple + SetCursor(1,1))
+    static const script::GameProfile p{
+        .id = "choc2",
+        .userDirName = "Chocolatier2",
+        .closeGlobal = "QuitGame",
+        .closeRequest = "QuitGame()",
+        .quitDialog = "ui/yndialog.lua",
+        .exitSave = "if gSim then gSim:SaveGame() end",
+        .windowTitle = "Chocolatier 2",
+        .versionFromTitle = true,
+        .pauseDialogOnFocusLoss = false,
+        .quirks = {.fallThroughPoint = true, .popupFader = true, .cancelDefault = true, .spriteHitAlpha = 192, .rollover = true},
+        .travelGlobal = "gTravelActive",
+        .quitGlobal = "gQuitActive",
+        .runViews = {"ui/portview.lua", "ui/mapview.lua"},
+        .volumeDefaults = {750, 750, 750},
+        .typingSound = {},
+        .bootCursor = "image/cursor",  // the C2 Main sets the arrow after the window title (TTexture::GetSimple + SetCursor(1,1))
+        .unicodeFields = {{"namefield", "kIgnoreBadNameChars"}, {"nameedit", "kIgnoreBadSignChars"}}};
     return p;
   }
   bool claims(const assets::AssetFS& fs, const std::string& settingsGame, std::string& why) const override {

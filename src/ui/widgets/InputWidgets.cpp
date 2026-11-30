@@ -8,6 +8,7 @@
 #include <cstdlib>
 
 #include "gfx/TextureCache.h"
+#include "gfx/text/Latin1.h"
 #include "ui/Layout.h"
 #include "ui/ScriptSink.h"
 #include "ui/Transition.h"
@@ -18,12 +19,14 @@ namespace choco::ui {
 
 namespace {
 
+constexpr char16_t kSpacingDiaeresis = u'\u00A8', kSpacingAcute = u'\u00B4', kSpacingCedilla = u'\u00B8';
+constexpr char16_t kSpacingCircumflex = u'\u02C6', kSpacingRingAbove = u'\u02DA', kSpacingTilde = u'\u02DC';
+
 int scaled(int v, double scale) { return static_cast<int>(std::lround(v * scale)); }
 
-// The length in bytes of the UTF-8 character that starts with `b0` (as the original's lead-byte tests count it).
-std::size_t leadLength(unsigned char b0) { return b0 < 0xc0 ? 1 : b0 < 0xe0 ? 2 : b0 < 0xf0 ? 3 : 4; }
-
 }  // namespace
+
+namespace latin1 = gfx::text::latin1;
 
 // ================================================================ TextEdit
 
@@ -33,7 +36,7 @@ TextEditWindow::TextEditWindow(WindowManager& wm) : TextWindow(wm) {
 }
 
 void TextEditWindow::init(const Style& style) {
-  cleared_ = !style.booleanOr("clearinitial", false);  // stored inverted: false means "clear on the first key or click"
+  initialPending_ = style.booleanOr("clearinitial", false);
   enableWindow_ = style.stringOr("enablewindow");
   if (auto f = style.function("onkey")) onKey_ = std::move(*f);
   widthLimited_ = style.booleanOr("widthlimited", false);
@@ -47,7 +50,40 @@ void TextEditWindow::init(const Style& style) {
   refreshDisplay();
 }
 
-std::string TextEditWindow::displayText() const { return password_ ? std::string(text_.size(), '*') : text_; }
+std::string TextEditWindow::displayText() const {
+  if (password_) return std::string(text_.size(), '*');
+  if (preedit_.empty()) return text_;
+  if (initialPending_) return shownPreedit_;
+  return text_.substr(0, caret_) + shownPreedit_ + text_.substr(caret_);
+}
+
+std::string TextEditWindow::drawablePreedit(std::string_view preedit) const {
+  std::string out;
+  for (std::size_t i = 0; i < preedit.size();) {
+    const std::size_t start = i;
+    const std::uint32_t cp = gfx::text::decodeUtf8(preedit, i);
+    const auto font = fontFor(cp);
+    char standIn = 0;
+    switch (cp) {
+      case kSpacingDiaeresis: standIn = '"'; break;
+      case kSpacingAcute: standIn = '\''; break;
+      case kSpacingCedilla: standIn = ','; break;
+      case kSpacingCircumflex: standIn = '^'; break;
+      case kSpacingRingAbove: standIn = 'o'; break;
+      case kSpacingTilde: standIn = '~'; break;
+      default: break;
+    }
+    if (standIn && !font->draws(cp)) out += standIn;
+    else if (cp == ' ' || latin1::isLetter(cp) || font->has(cp)) out.append(preedit.substr(start, i - start));
+  }
+  return out;
+}
+
+void TextEditWindow::onComposition(const std::string& utf8) {
+  preedit_ = latin1::composeNfc(utf8);
+  shownPreedit_ = drawablePreedit(preedit_);
+  refreshDisplay();
+}
 
 void TextEditWindow::refreshDisplay() {
   const std::string shown = displayText();
@@ -57,6 +93,7 @@ void TextEditWindow::refreshDisplay() {
 void TextEditWindow::setText(std::string s) {
   text_ = std::move(s);
   caret_ = text_.size();
+  preedit_.clear();
   refreshDisplay();
 }
 
@@ -67,8 +104,11 @@ bool TextEditWindow::caretPhaseVisible(double nowMs) {
   return t % 800 >= 401;
 }
 
-std::size_t TextEditWindow::charLengthAt(const std::string& s, std::size_t at) {
-  return at >= s.size() ? 0 : std::min(leadLength(static_cast<unsigned char>(s[at])), s.size() - at);
+std::size_t TextEditWindow::charLengthAt(std::string_view s, std::size_t at) {
+  if (at >= s.size()) return 0;
+  std::size_t end = at;
+  gfx::text::decodeUtf8(s, end);
+  return end - at;
 }
 
 // The start of the character before byte offset `at` (stepping back over continuation bytes).
@@ -79,31 +119,41 @@ std::size_t TextEditWindow::prevCharStart(const std::string& s, std::size_t at) 
   return i;
 }
 
-int TextEditWindow::codePoints() const {
-  int n = 0;
-  for (unsigned char c : text_) n += (c & 0xc0) != 0x80;
-  return n;
+// The field's font if it lists the code point, else the default one, which may not list it either.
+std::shared_ptr<const gfx::text::Font> TextEditWindow::fontFor(std::uint32_t cp) const {
+  if (style_.font && style_.font->has(cp)) return style_.font;
+  return style_.fonts ? style_.fonts->defaultFont() : gfx::text::builtinFont();
+}
+
+std::uint32_t TextEditWindow::joinedWithPrevious(std::string_view ch) const {
+  if (initialPending_ || caret_ == 0) return 0;
+  std::size_t pos = 0;
+  const std::uint32_t mark = gfx::text::decodeUtf8(ch, pos);
+  // compose() takes only an ASCII base, so the last byte of a longer character never joins.
+  return latin1::compose(static_cast<unsigned char>(text_[caret_ - 1]), mark);
 }
 
 void TextEditWindow::clearInitial() {
-  if (cleared_) return;
-  cleared_ = true;
+  if (!initialPending_) return;
+  initialPending_ = false;
   setText({});
 }
 
-// TCustomTextEdit::KeyHit and TTextEdit::KeyHit: whatever the key, a pending initial text is cleared first. Type 0 then
-// applies the width limit and, for a non-UTF-8 field, the length limit (length - 1 characters); type 5 is a rejection.
-bool TextEditWindow::keyHit(KeyHitType type, std::string_view ch) {
+// TCustomTextEdit::KeyHit and TTextEdit::KeyHit: whatever the key, a pending initial text is cleared first. An insert then
+// applies the width limit and, for a non-UTF-8 field, the length limit (a UTF-8 field's is judgeCharacter's).
+bool TextEditWindow::keyHit(KeyHit kind, std::string_view ch) {
   clearInitial();
-  bool accepted = false;
-  switch (type) {
-    case kInsert:
-      accepted = !(widthLimited_ && rect().w - layout().bounds().w < 20) && (utf8_ || textLimit() > static_cast<int>(text_.size()));
+  int type = 0;
+  bool accepted = true;
+  switch (kind) {
+    case KeyHit::Insert:
+      accepted = !(widthLimited_ && rect().w - layout().bounds().w < 20) && (utf8_ || !atTextLimit());
       break;
-    case kEdit: accepted = true; break;
-    case kReject: accepted = false; break;
+    case KeyHit::Replace: break;
+    case KeyHit::Edit: type = 1; break;
+    case KeyHit::Reject: type = 5, accepted = false; break;
   }
-  if (preEdit_) preEdit_(static_cast<int>(type), ch.empty() ? 0 : static_cast<unsigned char>(ch[0]), accepted);
+  evaluateKey(type, ch.empty() ? 0 : static_cast<unsigned char>(ch[0]), accepted);
   return accepted;
 }
 
@@ -116,13 +166,27 @@ int TextEditWindow::textLimit() const {
   return maxLen_ - 1;
 }
 
+bool TextEditWindow::unicodeField() const {
+  const auto& hook = manager().unicodeFieldHook();
+  return !utf8_ && !password_ && hook && hook(name(), ignore_);
+}
+
+// The length as textLimit() counts it: bytes, except that a listed Unicode field holding non-ASCII text counts code points.
+int TextEditWindow::heldCharacters() const {
+  const std::size_t n = latin1::codePoints(text_);
+  return static_cast<int>(n != text_.size() && unicodeField() ? n : text_.size());
+}
+
+// A pending initial text takes no room: the key that is being judged clears it.
+bool TextEditWindow::atTextLimit() const { return !initialPending_ && heldCharacters() >= textLimit(); }
+
 void TextEditWindow::testEnable(int delta) {
   if (enableWindow_.empty()) return;
   Window* modal = parent();
   while (modal && !modal->isModal()) modal = modal->parent();
   Window* target = modal ? modal->find(enableWindow_) : nullptr;
   if (!target) return;
-  target->setShown(static_cast<int>(text_.size()) + delta >= 1);
+  target->setShown(static_cast<int>(latin1::codePoints(text_)) + delta >= 1);
 }
 
 void TextEditWindow::notifyChanged() { manager().post({kTextEditChanged, name(), 0}); }
@@ -134,47 +198,74 @@ void TextEditWindow::callOnKey() {
 
 bool TextEditWindow::typeCharacter(std::string_view ch) {
   if (ch.empty()) return false;
-  const unsigned char b0 = static_cast<unsigned char>(ch[0]);
-  bool ok = false;
-  if (ch == "\b") {
-    if (caret_ == 0) {
-      keyHit(kReject, ch);
-      return false;
-    }
-    if (!keyHit(kEdit, ch)) return false;
-    testEnable(-1);
-    const std::size_t from = prevCharStart(text_, caret_);
-    text_.erase(from, caret_ - from);
-    caret_ = from;
-    refreshDisplay();
-    ok = true;
-  } else {
-    if (b0 < 0x20) return false;                           // control characters
-    if (b0 >= 0x80 && !utf8_ && !password_) return false;  // non-ASCII needs utf8 or password
-    if (ignore_.find(ch) != std::string::npos) {
-      ok = true;  // swallowed: handled, nothing inserted
-    } else {
-      if (utf8_ && codePoints() >= maxLen_) {  // a UTF-8 field holds `length` characters
-        keyHit(kReject, ch);
-        return false;
-      }
-      if (!keyHit(kInsert, ch)) return false;
-      soundSeed_ = soundSeed_ * 1103515245u + 12345u;
-      const std::string sound = manager().typingSoundFile(soundSeed_ >> 16);
-      if (!sound.empty()) manager().playSound(sound, false);
-      testEnable(1);
-      text_.insert(caret_, std::string(ch));
-      caret_ += ch.size();
-      refreshDisplay();
-      ok = true;
-    }
+  if (ch == "\b") return backspace();
+  std::string composed;
+  if (const std::uint32_t cp = joinedWithPrevious(ch)) {
+    gfx::text::appendUtf8(composed, cp);
+    ch = composed;
   }
-  if (ok) notifyChanged();
-  return ok;
+  const bool replacing = !composed.empty();
+  switch (judgeCharacter(ch, replacing)) {
+    case Verdict::Drop: return false;
+    case Verdict::Swallow: notifyChanged(); return true;
+    case Verdict::Reject: keyHit(KeyHit::Reject, ch); return false;
+    case Verdict::Insert: break;
+  }
+  return insertCharacter(ch, replacing);
+}
+
+TextEditWindow::Verdict TextEditWindow::judgeCharacter(std::string_view ch, bool replacing) const {
+  const unsigned char b0 = static_cast<unsigned char>(ch[0]);
+  if (b0 < 0x20) return Verdict::Drop;
+  const bool listed = b0 >= 0x80 && unicodeField();
+  if (b0 >= 0x80 && !utf8_ && !password_ && !listed) return Verdict::Drop;
+  if (ignore_.find(ch) != std::string::npos) return Verdict::Swallow;
+  std::size_t pos = 0;
+  const std::uint32_t cp = gfx::text::decodeUtf8(ch, pos);
+  // A UTF-8 field takes only what its font or the default one lists.
+  if (utf8_ && !password_ && b0 >= 0x80 && !fontFor(cp)->has(cp)) return Verdict::Reject;
+  // A listed field's full refusal is a reject key hit; ASCII meets the same limit in keyHit.
+  if (listed && (!latin1::isLetter(cp) || (!replacing && atTextLimit()))) return Verdict::Reject;
+  // A UTF-8 field holds `length` code points; a pending initial text takes none of them.
+  const std::size_t held = initialPending_ ? 0 : latin1::codePoints(text_);
+  if (utf8_ && !replacing && static_cast<int>(held) >= maxLen_) return Verdict::Reject;
+  return Verdict::Insert;
+}
+
+bool TextEditWindow::insertCharacter(std::string_view ch, bool replacing) {
+  if (!keyHit(replacing ? KeyHit::Replace : KeyHit::Insert, ch)) return false;
+  soundSeed_ = soundSeed_ * 1103515245u + 12345u;
+  const std::string sound = manager().typingSoundFile(soundSeed_ >> 16);
+  if (!sound.empty()) manager().playSound(sound, false);
+  testEnable(replacing ? 0 : 1);
+  const std::size_t from = replacing ? prevCharStart(text_, caret_) : caret_;
+  text_.replace(from, caret_ - from, ch);
+  caret_ = from + ch.size();
+  refreshDisplay();
+  notifyChanged();
+  return true;
+}
+
+bool TextEditWindow::backspace() {
+  if (caret_ == 0) {
+    keyHit(KeyHit::Reject, "\b");
+    return false;
+  }
+  if (!keyHit(KeyHit::Edit, "\b")) return false;
+  eraseCharacter(prevCharStart(text_, caret_), caret_);
+  return true;
+}
+
+void TextEditWindow::eraseCharacter(std::size_t from, std::size_t end) {
+  testEnable(-1);
+  text_.erase(from, end - from);
+  caret_ = from;
+  refreshDisplay();
+  notifyChanged();
 }
 
 void TextEditWindow::setTextAsTyped(std::string s) {
-  cleared_ = true;
+  initialPending_ = false;
   setText(std::move(s));
   notifyChanged();
   callOnKey();
@@ -183,7 +274,7 @@ void TextEditWindow::setTextAsTyped(std::string s) {
 bool TextEditWindow::typeText(std::string_view s) {
   bool any = false;
   for (std::size_t i = 0; i < s.size();) {
-    const std::size_t n = std::min(leadLength(static_cast<unsigned char>(s[i])), s.size() - i);
+    const std::size_t n = charLengthAt(s, i);
     any |= typeCharacter(s.substr(i, n));
     i += n;
   }
@@ -191,29 +282,19 @@ bool TextEditWindow::typeText(std::string_view s) {
 }
 
 bool TextEditWindow::editKey(const std::string& k) {
-  if (k == "Left") {
-    if (caret_ == 0) {
-      keyHit(kReject, {});
-      return true;
-    }
-    if (keyHit(kEdit, {})) caret_ = prevCharStart(text_, caret_);
-    return true;
-  }
-  if (k == "Right") {
-    if (caret_ >= text_.size()) {
-      keyHit(kReject, {});
-      return true;
-    }
-    if (keyHit(kEdit, {})) caret_ += charLengthAt(text_, caret_);
+  if (k == "Left" || k == "Right") {
+    // No key hit: the text does not change, so the pre-edit hook has nothing to judge.
+    clearInitial();
+    if (k == "Left") caret_ = prevCharStart(text_, caret_);
+    else caret_ += charLengthAt(text_, caret_);
     return true;
   }
   if (k == "Delete") {
-    if (caret_ < text_.size()) {
-      text_.erase(caret_, charLengthAt(text_, caret_));
-      refreshDisplay();
-    } else {
-      keyHit(kReject, {});
+    if (caret_ >= text_.size()) {
+      keyHit(KeyHit::Reject, {});
+      return true;
     }
+    if (keyHit(KeyHit::Edit, {})) eraseCharacter(caret_, caret_ + charLengthAt(text_, caret_));
     return true;
   }
   return false;
@@ -225,7 +306,10 @@ bool TextEditWindow::onKeyDown(const KeyEvent& ev) {
     callOnKey();
     return true;
   }
-  if (editKey(ev.name)) return true;
+  if (editKey(ev.name)) {
+    if (ev.name == "Delete") callOnKey();
+    return true;
+  }
   // Printable keys are consumed so no hotkey fires while typing; the character itself arrives as text.
   if (!ev.ctrl && !ev.alt && (ev.name.size() == 1 || ev.name == "Space")) return true;
   return false;
@@ -233,9 +317,11 @@ bool TextEditWindow::onKeyDown(const KeyEvent& ev) {
 
 bool TextEditWindow::onText(const std::string& utf8) {
   // onkey runs once per character (the original calls it after each OnChar), not once per text event.
-  for (std::size_t i = 0; i < utf8.size();) {
-    const std::size_t n = std::min(leadLength(static_cast<unsigned char>(utf8[i])), utf8.size() - i);
-    typeCharacter(std::string_view(utf8).substr(i, n));
+  const std::string nfc = latin1::composeNfc(utf8);
+  if (!preedit_.empty()) onComposition({});
+  for (std::size_t i = 0; i < nfc.size();) {
+    const std::size_t n = charLengthAt(nfc, i);
+    typeCharacter(std::string_view(nfc).substr(i, n));
     callOnKey();
     i += n;
   }
@@ -256,7 +342,7 @@ bool TextEditWindow::onChar(const KeyEvent& ev) {
 
 bool TextEditWindow::onMouseUp(int x, int y) {
   (void)x, (void)y;
-  if (cleared_) return false;
+  if (!initialPending_) return false;
   clearInitial();
   return true;
 }
@@ -265,9 +351,9 @@ void TextEditWindow::onSetFocus(WindowId) {}
 
 std::size_t TextEditWindow::glyphIndexOfCaret() const {
   if (password_) return caret_;
-  std::size_t n = 0;
-  for (std::size_t i = 0; i < caret_ && i < text_.size(); ++i) n += (static_cast<unsigned char>(text_[i]) & 0xc0) != 0x80;
-  return n;
+  const std::size_t before = latin1::codePoints(std::string_view(text_).substr(0, caret_));
+  if (preedit_.empty()) return before;
+  return (initialPending_ ? 0 : before) + latin1::codePoints(shownPreedit_);
 }
 
 void TextEditWindow::draw(DrawContext& ctx) const {
@@ -293,9 +379,10 @@ void TextEditWindow::draw(DrawContext& ctx) const {
 std::string TextEditWindow::detail() const {
   std::string s = TextWindow::detail() + " text=\"" + text_ + "\" caret=" + std::to_string(caret_) +
                   " length=" + std::to_string(maxLen_);
+  if (!preedit_.empty()) s += " preedit=\"" + preedit_ + "\"";
   if (utf8_) s += " utf8";
   if (password_) s += " password";
-  if (!cleared_) s += " clearinitial";
+  if (initialPending_) s += " clearinitial";
   if (manager().focus() == id()) s += " focused";
   return s;
 }

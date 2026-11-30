@@ -1,6 +1,7 @@
 #include "games/greatcc/ui/RTextEditDisable.h"
 
 #include "games/greatcc/ui/RDisableButton.h"
+#include "gfx/text/Latin1.h"
 #include "ui/WindowManager.h"
 
 namespace choco::games::greatcc {
@@ -16,7 +17,8 @@ std::string trimmed(const std::string& s) {
 
 bool textEditDisablesButton(const std::string& text, int type, int ch, bool handled) {
   const std::string t = trimmed(text);
-  const bool enabled = (!t.empty() || handled) && (t.size() > 1 || type != 1) && (!t.empty() || ch != ' ');
+  const bool enabled = (!t.empty() || handled) && (gfx::text::latin1::codePoints(t) > 1 || type != 1) &&
+                       (!t.empty() || ch != ' ');
   return !enabled;
 }
 

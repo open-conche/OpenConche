@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "games/choc3/PlayerSave.h"
+#include "gfx/text/Latin1.h"
 
 namespace choco::game {
 
@@ -416,19 +417,6 @@ bool isInteger(const std::string& s) {
   return true;
 }
 
-void appendUtf8(std::string& out, unsigned cp) {
-  if (cp < 0x80) {
-    out += static_cast<char>(cp);
-  } else if (cp < 0x800) {
-    out += static_cast<char>(0xC0 | (cp >> 6));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  } else {
-    out += static_cast<char>(0xE0 | (cp >> 12));
-    out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-    out += static_cast<char>(0x80 | (cp & 0x3F));
-  }
-}
-
 // Windows-1252 to UTF-8, for a name the original stored in the Windows ANSI code page. The five undefined bytes (81 8D 8F 90 9D)
 // map to the C1 control of the same value.
 std::string cp1252ToUtf8(const std::string& s) {
@@ -438,7 +426,7 @@ std::string cp1252ToUtf8(const std::string& s) {
   std::string out;
   for (char ch : s) {
     const unsigned c = static_cast<unsigned char>(ch);
-    appendUtf8(out, c >= 0x80 && c < 0xA0 ? kHigh[c - 0x80] : c);
+    gfx::text::appendUtf8(out, c >= 0x80 && c < 0xA0 ? kHigh[c - 0x80] : c);
   }
   return out;
 }

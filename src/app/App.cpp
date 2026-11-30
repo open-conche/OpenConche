@@ -292,6 +292,7 @@ struct Session {
   // the first tick does not jump).
   std::uint64_t startTicks = 0;
   bool quitAfterTravel = false; // a close request arrived mid-flight
+  ui::WindowId previousTextField = 0;
   bool runDone = false;
   // The badge's text, drawn over everything the game drew. The ENGINE's built-in font (a FontCache with no
   // AssetFS never touches the game's fonts), so the strip is engine-only; windowed runs only - each ctest run is
@@ -800,6 +801,10 @@ void Session::routeInput(const platform::InputEvent &e) {
     in.type = ui::InputEvent::Type::Wheel;
     in.wheel = e.wheel;
     break;
+  case T::Composition:
+    in.type = ui::InputEvent::Type::Composition;
+    in.text = e.key;
+    break;
   default:
     return;
   }
@@ -980,6 +985,10 @@ void Session::step() {
       diag::logInput(false, "[input] text \"%s\"\n", e.key.c_str());
       routeInput(e);
       break;
+    case T::Composition:
+      diag::logInput(false, "[input] composition \"%s\"\n", e.key.c_str());
+      routeInput(e);
+      break;
     case T::Wheel:
       // Off means dropped: with no wheel hook the event is not routed and not logged.
       if (!windowManager || !windowManager->hasWheelHook())
@@ -1054,6 +1063,10 @@ void Session::step() {
   if (windowManager) {
     gfx::RectI area;
     const bool want = windowManager->textInputWanted(area);
+    const ui::WindowId field = want ? windowManager->focus() : 0;
+    if (field && previousTextField && field != previousTextField)
+      window->clearComposition();
+    previousTextField = field;
     if (want)
       window->setTextInput(
           true, static_cast<float>(area.x), static_cast<float>(area.y),

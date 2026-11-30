@@ -246,6 +246,7 @@ set(CHOCO_ENGINE_SOURCES
   src/gfx/TextureCache.cpp
   src/gfx/text/Font.cpp
   src/gfx/text/GlyphAtlas.cpp
+  src/gfx/text/Latin1.cpp
   src/gfx/text/Raster.cpp
   src/gfx/text/TextLayout.cpp
   src/platform/AudioDevice.cpp
@@ -391,6 +392,12 @@ if(CHOCO_VANILLA_ROOT AND EXISTS "${CHOCO_VANILLA_ROOT}/assets/assets.pfp")
               --openconche $<TARGET_FILE:openconche>
               --assets ${CHOCO_VANILLA_ROOT}/assets
               --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/switcher)
+    add_test(NAME vanilla_unicode_names
+      COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_unicode_names.py
+              --openconche $<TARGET_FILE:openconche>
+              --assets ${CHOCO_VANILLA_ROOT}/assets
+              --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/vanilla_unicode_names
+              --game choc3)
     add_test(NAME vanilla_hiscore
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_hiscore.py
               --openconche $<TARGET_FILE:openconche>
@@ -424,7 +431,7 @@ if(CHOCO_VANILLA_ROOT AND EXISTS "${CHOCO_VANILLA_ROOT}/assets/assets.pfp")
               --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/vanilla_credits --case credits --twocol)
   endif()
 endif()
-add_executable(engine_tests tests/test_main.cpp tests/test_args.cpp tests/test_assets.cpp tests/test_display.cpp tests/test_script.cpp tests/test_bind.cpp tests/test_host.cpp tests/test_gfx.cpp tests/test_ui.cpp tests/test_buttons.cpp tests/test_layout_draw.cpp tests/test_text.cpp tests/test_textwidgets.cpp tests/test_transitions.cpp tests/test_inputwidgets.cpp tests/test_users.cpp tests/test_curve.cpp tests/test_sheets.cpp tests/test_sprite.cpp tests/test_port.cpp tests/test_ledger.cpp tests/test_map.cpp tests/test_crates.cpp tests/test_factory.cpp tests/test_stubs.cpp tests/test_recipe_designer.cpp tests/test_pfp.cpp tests/test_hiscore.cpp tests/test_credits.cpp tests/test_particles.cpp tests/test_utf8_paths.cpp tests/test_cad.cpp tests/test_audio.cpp tests/test_audio_wiring.cpp tests/test_cadilite.cpp tests/test_prefs_import.cpp tests/test_boot_trace.cpp tests/test_calendar.cpp tests/test_finder.cpp tests/test_enhance.cpp
+add_executable(engine_tests tests/test_main.cpp tests/test_args.cpp tests/test_assets.cpp tests/test_display.cpp tests/test_script.cpp tests/test_bind.cpp tests/test_host.cpp tests/test_gfx.cpp tests/test_ui.cpp tests/test_buttons.cpp tests/test_layout_draw.cpp tests/test_text.cpp tests/test_latin1.cpp tests/test_textwidgets.cpp tests/test_transitions.cpp tests/test_inputwidgets.cpp tests/test_users.cpp tests/test_curve.cpp tests/test_sheets.cpp tests/test_sprite.cpp tests/test_port.cpp tests/test_ledger.cpp tests/test_map.cpp tests/test_crates.cpp tests/test_factory.cpp tests/test_stubs.cpp tests/test_recipe_designer.cpp tests/test_pfp.cpp tests/test_hiscore.cpp tests/test_credits.cpp tests/test_particles.cpp tests/test_utf8_paths.cpp tests/test_cad.cpp tests/test_audio.cpp tests/test_audio_wiring.cpp tests/test_cadilite.cpp tests/test_prefs_import.cpp tests/test_boot_trace.cpp tests/test_calendar.cpp tests/test_finder.cpp tests/test_enhance.cpp
   ${CHOCO_GAME_TESTS})
 target_link_libraries(engine_tests PRIVATE choco_core doctest::doctest)
 target_include_directories(engine_tests SYSTEM PRIVATE "${lua502_SOURCE_DIR}/src")
@@ -454,6 +461,12 @@ else()
   add_test(NAME unit COMMAND ${CMAKE_COMMAND} -E env CHOCO_ASSETS_OPTIONAL=1 $<TARGET_FILE:engine_tests>)
 endif()
 
+find_program(CHOCO_NODE NAMES node nodejs)
+if(CHOCO_NODE)
+  add_test(NAME web_keyboard
+    COMMAND ${CHOCO_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_web_keyboard.js
+            ${CMAKE_CURRENT_SOURCE_DIR}/packaging/web/index.html)
+endif()
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
   foreach(s 1 2)
@@ -540,6 +553,12 @@ if(Python3_Interpreter_FOUND)
               --assets ${CHOCO_CHOC2_ASSETS}
               --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/choc2_enhance)
     set_tests_properties(choc2_enhance PROPERTIES TIMEOUT 600)
+    add_test(NAME choc2_unicode_names
+      COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_unicode_names.py
+              --openconche $<TARGET_FILE:openconche>
+              --assets ${CHOCO_CHOC2_ASSETS}
+              --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/choc2_unicode_names
+              --game choc2)
     add_test(NAME choc2_enter
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_choc2_enter.py
               --openconche $<TARGET_FILE:openconche>
@@ -578,6 +597,12 @@ if(Python3_Interpreter_FOUND)
               --openconche $<TARGET_FILE:openconche>
               --assets ${CHOCO_CHOC1_ASSETS}
               --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/choc1_finale)
+    add_test(NAME choc1_unicode_names
+      COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_unicode_names.py
+              --openconche $<TARGET_FILE:openconche>
+              --assets ${CHOCO_CHOC1_ASSETS}
+              --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/choc1_unicode_names
+              --game choc1)
     add_test(NAME choc1_enhance
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_choc1_enhance.py
               --openconche $<TARGET_FILE:openconche>
@@ -603,6 +628,12 @@ if(Python3_Interpreter_FOUND)
               --openconche $<TARGET_FILE:openconche>
               --assets ${CHOCO_GREATCC_ASSETS}
               --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/greatcc_menus)
+    add_test(NAME greatcc_unicode_names
+      COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_unicode_names.py
+              --openconche $<TARGET_FILE:openconche>
+              --assets ${CHOCO_GREATCC_ASSETS}
+              --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/greatcc_unicode_names
+              --game greatcc)
     add_test(NAME greatcc_users
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_greatcc_users.py
               --openconche $<TARGET_FILE:openconche>
@@ -833,6 +864,12 @@ if(Python3_Interpreter_FOUND)
               --assets ${CMAKE_CURRENT_SOURCE_DIR}/Chocolatier-Decadence-Reforged/assets
               --test-assets ${CMAKE_CURRENT_SOURCE_DIR}/tests/assets
               --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/mainmenu)
+    add_test(NAME reforged_unicode_names
+      COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_unicode_names.py
+              --openconche $<TARGET_FILE:openconche>
+              --assets ${CMAKE_CURRENT_SOURCE_DIR}/Chocolatier-Decadence-Reforged/assets
+              --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/reforged_unicode_names
+              --game reforged)
     add_test(NAME reforged_utf8_paths
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_utf8_paths.py
               --openconche $<TARGET_FILE:openconche>

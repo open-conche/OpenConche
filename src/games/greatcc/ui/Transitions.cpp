@@ -182,7 +182,7 @@ bool TransitionManager::onMessage(const ui::Message& m) {
 
 bool TransitionManager::handleEvent(const ui::InputEvent& ev) const {
   if (!active()) return false;
-  return ev.type != ui::InputEvent::Type::Text;
+  return ev.type != ui::InputEvent::Type::Text && ev.type != ui::InputEvent::Type::Composition;
 }
 
 void TransitionManager::tick(double nowMs) {

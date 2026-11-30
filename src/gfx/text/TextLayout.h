@@ -32,7 +32,8 @@ struct TextStyle {
   // instead of starting a new one. The exe's other no-candidate case (a non-last glyph is dropped) is not implemented.
   bool keepLastOverflowChar = false;
   // Engine UI: a character in neither font draws the built-in font's U+FFFD box. Off for game text, where the
-  // original gives such a character no width and draws nothing.
+  // original gives such a character no width and draws nothing. Latin-1 letters are the exception: one no font draws
+  // shows as its ASCII spelling.
   bool missingAsBox = false;
 };
 
@@ -108,7 +109,8 @@ class TextLayout {
   };
   std::vector<GlyphRun> glyphRuns(PointF origin) const;
 
-  // Where a text caret sits before the glyph with this index (counting every placed glyph, spaces included): the pen
+  // Where a text caret sits before the glyph with this index (counting every placed character, spaces included, and a
+  // letter folded into two glyphs once): the pen
   // x relative to the window origin, and the top and height of its line. An index past the last glyph is the end of
   // the last line. False when nothing is laid out.
   struct CaretPos {

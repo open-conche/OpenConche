@@ -20,17 +20,31 @@ class Choc1Module : public script::GameModule {
     // quitGlobal exists in its Lua (empty = none). The window quirks are docs/re/choc1-rollover-and-quirks.md section 9:
     // the C2-style fall-through skew, no popup fader (the Rollover popup is instant), Enter has no Cancel to press, no sprite hit
     // test, and the Rollover keys of the TRollover class.
-    static const script::GameProfile p{"choc1", "Chocolatier1", "QuitGame", "QuitGame()", "ui/yndialog.lua",
-                                       "if bsutil then bsutil.SaveGame() end", "Chocolatier", false, false,
-                                       /*quirks=*/{/*fallThroughPoint=*/true, /*popupFader=*/false, /*cancelDefault=*/false,
-                                                 /*spriteHitAlpha=*/0, /*rollover=*/true,
-                                                 /*keepLastOverflowChar=*/true},
-                                       "", "", {"ui/portview.lua", "ui/map.lua"},
-                                       /*volumeDefaults=*/{750, 750, 750},
-                                       // Inference: Chocolatier 1 ships audio/sfx/typing_01..05.ogg; the class that plays
-                                       // them and how it picks are not found yet, so this reuses the LCG pick modulo 5.
-                                       /*typingSound=*/{"audio/sfx/typing_", 5, ".ogg"},
-                                       /*bootCursor=*/"cursor/cursor"};  // the main loop sets the arrow right after the window title
+    static const script::GameProfile p{
+        .id = "choc1",
+        .userDirName = "Chocolatier1",
+        .closeGlobal = "QuitGame",
+        .closeRequest = "QuitGame()",
+        .quitDialog = "ui/yndialog.lua",
+        .exitSave = "if bsutil then bsutil.SaveGame() end",
+        .windowTitle = "Chocolatier",
+        .versionFromTitle = false,
+        .pauseDialogOnFocusLoss = false,
+        .quirks = {.fallThroughPoint = true,
+                   .popupFader = false,
+                   .cancelDefault = false,
+                   .spriteHitAlpha = 0,
+                   .rollover = true,
+                   .keepLastOverflowChar = true},
+        .travelGlobal = "",
+        .quitGlobal = "",
+        .runViews = {"ui/portview.lua", "ui/map.lua"},
+        .volumeDefaults = {750, 750, 750},
+        // Inference: Chocolatier 1 ships audio/sfx/typing_01..05.ogg; the class that plays
+        // them and how it picks are not found yet, so this reuses the LCG pick modulo 5.
+        .typingSound = {"audio/sfx/typing_", 5, ".ogg"},
+        .bootCursor = "cursor/cursor",  // the main loop sets the arrow right after the window title
+        .unicodeFields = {{"text", "kIgnoreBadNameChars"}, {"name", "kIgnoreBadSignChars"}}};
     return p;
   }
   bool claims(const assets::AssetFS& fs, const std::string& settingsGame, std::string& why) const override {

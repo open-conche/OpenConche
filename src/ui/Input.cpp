@@ -117,7 +117,9 @@ gfx::PointF WindowManager::screenOrigin(const Window& w) {
 void WindowManager::setFocus(WindowId id) {
   Window* w = window(id);
   const WindowId old = focus_;
-  focus_ = w ? id : 0;
+  const WindowId next = w ? id : 0;
+  if (composingWindow_ != next) endComposition();
+  focus_ = next;
   if (w) w->onSetFocus(old);
 }
 
@@ -163,6 +165,7 @@ void WindowManager::handleInput(const InputEvent& ev) {
   if (ev.type == InputEvent::Type::Key) routeKey(ev);
   else if (ev.type == InputEvent::Type::Text) routeText(ev);
   else if (ev.type == InputEvent::Type::Wheel) routeWheel(ev);
+  else if (ev.type == InputEvent::Type::Composition) routeComposition(ev);
   else routeMouse(ev);
 }
 
@@ -299,6 +302,19 @@ void WindowManager::routeText(const InputEvent& ev) {
     if (w->onText(ev.text)) return;
     if (w->isModal()) break;
   }
+}
+
+void WindowManager::routeComposition(const InputEvent& ev) {
+  Window* w = window(focus_);
+  if (!w || !inTopModal(w, modals_.back().get())) return;
+  composingWindow_ = ev.text.empty() ? 0 : focus_;
+  w->onComposition(ev.text);
+}
+
+void WindowManager::endComposition() {
+  if (composingWindow_ == 0) return;
+  const WindowId id = std::exchange(composingWindow_, 0);
+  if (Window* w = window(id)) w->onComposition({});
 }
 
 void WindowManager::routeKey(const InputEvent& ev) {

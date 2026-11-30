@@ -66,12 +66,13 @@
       });
     }
 
-    // The on-screen keyboard. SDL's web backend cannot raise one, so while the engine wants text (chocoTextInput(1),
-    // from Window::setTextInput) a tap on the page focuses the hidden input, which makes a tablet show its keyboard
-    // (a focus outside a touch handler is refused there). What is typed goes to the engine's input injector, and the
-    // events stop here so SDL's own window handlers do not see them a second time. A hardware keyboard with nothing
-    // focused still reaches SDL directly.
+    // The hidden input. SDL's web backend can neither raise an on-screen keyboard nor compose dead keys, so while the
+    // engine wants text (chocoTextInput(1), from Window::setTextInput) typing goes through this input. With a mouse or
+    // trackpad it is focused at once; on a touch screen a tap focuses it, which makes a tablet show its keyboard (a focus
+    // outside a touch handler is refused there). What is typed goes to the engine's input injector, and the events stop
+    // here so SDL's own window handlers do not see them a second time.
     var kbd = null, textWanted = false;
+    var composing = false;
     var specialKeys = { Enter: 'Return', Backspace: 'Backspace', Escape: 'Escape', Tab: 'Tab', Delete: 'Delete',
                         ArrowLeft: 'Left', ArrowRight: 'Right', Home: 'Home', End: 'End' };
     // Made on first use: SDL's window creation moves everything else in the body into a hidden container.
@@ -87,12 +88,27 @@
       kbd.setAttribute('aria-hidden', 'true');
       kbd.addEventListener('keydown', function (e) {
         e.stopPropagation();
+        // The input method's own key (the Return that picks a candidate, the Backspace that edits the pending text) is
+        // not the game's. Safari reports it after compositionend, where only keyCode 229 tells.
+        if (e.isComposing || e.keyCode === 229) return;
         var spec = specialKeys[e.key];
         if (spec) { e.preventDefault(); Module.ccall('choco_web_key', null, ['string'], [spec]); }
       });
       kbd.addEventListener('keyup', function (e) { e.stopPropagation(); });
       kbd.addEventListener('keypress', function (e) { e.stopPropagation(); });
+      kbd.addEventListener('compositionstart', function () { composing = true; });
+      kbd.addEventListener('compositionupdate', function (e) {
+        if (textWanted) Module.ccall('choco_web_compose', null, ['string'], [e.data]);
+      });
+      kbd.addEventListener('compositionend', function (e) {
+        composing = false;
+        kbd.value = '';
+        if (!textWanted) return;
+        Module.ccall('choco_web_compose', null, ['string'], ['']);
+        if (e.data) Module.ccall('choco_web_text', null, ['string'], [e.data]);
+      });
       kbd.addEventListener('input', function (e) {
+        if (composing || e.isComposing) return;
         if (e.inputType === 'insertText' && e.data) Module.ccall('choco_web_text', null, ['string'], [e.data]);
         kbd.value = '';
       });
@@ -101,8 +117,14 @@
     }
     function chocoTextInput(on) {
       textWanted = !!on;
-      if (!textWanted && kbd && document.activeElement === kbd) kbd.blur();
+      if (textWanted && window.matchMedia('(pointer: fine)').matches) keyboardInput().focus({ preventScroll: true });
+      else if (!textWanted && kbd && document.activeElement === kbd) kbd.blur();
     }
+    // A tap or click with text pending commits it first (the blur ends the composition), so it reaches the field it was
+    // typed in before the tap moves the focus or presses a button. This listener is added before SDL's.
+    if (gameChosen) document.getElementById('canvas').addEventListener('pointerdown', function () {
+      if (composing) kbd.blur();
+    });
     // click: the last event of a tap, after the mousedown whose default action would focus the canvas again.
     if (gameChosen) document.getElementById('canvas').addEventListener('click', function () {
       if (textWanted && document.activeElement !== kbd) keyboardInput().focus({ preventScroll: true });

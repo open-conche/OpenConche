@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "assets/Content.h"
+#include "gfx/text/Latin1.h"
 #include "script/Embedded.h"
 #include "script/GameModule.h"
 #include "script/Loaders.h"
@@ -64,6 +65,46 @@ int hostYield(lua_State *L) {
 }
 
 namespace {
+bool isUnicodeField(lua_State *L, const std::vector<UnicodeField> &fields,
+                    const std::string &name, const std::string &ignore) {
+  for (const UnicodeField &f : fields) {
+    if (name != f.window)
+      continue;
+    lua_pushstring(L, f.ignoreGlobal);
+    lua_rawget(L, LUA_GLOBALSINDEX);
+    const bool match =
+        lua_type(L, -1) == LUA_TSTRING &&
+        ignore == std::string_view(lua_tostring(L, -1), lua_strlen(L, -1));
+    lua_pop(L, 1);
+    if (match)
+      return true;
+  }
+  return false;
+}
+
+template <std::string (*Map)(std::string_view)> int latin1CaseFunction(lua_State *L) {
+  std::size_t n = 0;
+  const char *s = luaL_checklstring(L, 1, &n);
+  const std::string out = Map(std::string_view(s, n));
+  lua_pushlstring(L, out.data(), out.size());
+  return 1;
+}
+
+void installUtf8Latin1CaseMapping(lua_State *L) {
+  lua_getglobal(L, "string");
+  const struct {
+    const char *name;
+    lua_CFunction fn;
+  } natives[] = {{"upper", latin1CaseFunction<gfx::text::latin1::upper>},
+                 {"lower", latin1CaseFunction<gfx::text::latin1::lower>}};
+  for (const auto &n : natives) {
+    lua_pushstring(L, n.name);
+    lua_pushcfunction(L, n.fn);
+    lua_rawset(L, -3);
+  }
+  lua_pop(L, 1);
+}
+
 std::vector<ScriptHost *> &liveHosts() {
   static std::vector<ScriptHost *> hosts;
   return hosts;
@@ -106,6 +147,7 @@ ScriptHost::~ScriptHost() {
   if (hosts.empty())
     lua_resumeerrorhook = nullptr;
   shutdownEnhancements(ctx_);
+  ctx_.wm.setUnicodeFieldHook({});
   ctx_.wm.setScriptSink(nullptr);
   thread_.reset();
   co_ = nullptr;
@@ -127,6 +169,13 @@ bool ScriptHost::boot() {
     return false;
   }
   const GameModule &module = *ctx_.module;
+  if (!module.profile().unicodeFields.empty())
+    ctx_.wm.setUnicodeFieldHook([L, &module](const std::string &name,
+                                             const std::string &ignore) {
+      return isUnicodeField(L, module.profile().unicodeFields, name, ignore);
+    });
+
+  installUtf8Latin1CaseMapping(L);
 
   // Stubs go in first so that every real native below overwrites its stub
   // (design section 6).

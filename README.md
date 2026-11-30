@@ -127,6 +127,12 @@ Each game keeps its own players and saves, separate from the original game's.
 Chocolatier 3 and Chocolatier 3 Reforged have different content, so a player
 created in one won't appear in the other.
 
+**Accented names.** Player names in all four games, company names in Chocolatier
+1 and 2, and recipe names and descriptions in Chocolatier 3 accept Latin-1
+accented letters, so you can play as "Zoë". Dead keys and input method
+composition work, natively and in the web build. Where a game font has no glyph
+for a letter, the plain letter is drawn instead.
+
 ---
 
 ## Questions

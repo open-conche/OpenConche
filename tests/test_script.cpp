@@ -39,6 +39,16 @@ TEST_CASE("parse valid script") {
   CHECK(p.commands[4].text == "Main");
 }
 
+TEST_CASE("compose takes the rest of the line, and none at all ends the composition") {
+  auto p = parseScript("compose \xc2\xa8\ncompose\ncompose a b\n");
+  REQUIRE(p.errors.empty());
+  REQUIRE(p.commands.size() == 3);
+  CHECK(p.commands[0].kind == choco::app::ScriptCommand::Kind::Compose);
+  CHECK(p.commands[0].text == "\xc2\xa8");
+  CHECK(p.commands[1].text.empty());
+  CHECK(p.commands[2].text == "a b");
+}
+
 TEST_CASE("parse errors carry line numbers") {
   auto p = parseScript("click 1\nfrobnicate\nwait\nquit now\n");
   REQUIRE(p.errors.size() == 4);

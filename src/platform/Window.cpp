@@ -18,7 +18,7 @@ namespace choco::platform {
 
 #ifdef __EMSCRIPTEN__
 namespace {
-Window* webWindow = nullptr;  // the one window of a web run, for the page's keyboard bridge (choco_web_text below)
+Window* webWindow = nullptr;
 }
 #endif
 
@@ -28,11 +28,14 @@ struct Window::Impl {
   SDL_Cursor* cursor = nullptr;  // the live custom cursor, so it outlives SDL_SetCursor
   std::deque<std::string> injectedText;  // text the script driver typed, delivered in order with the other events
   std::deque<std::pair<int, int>> injectedResizes;  // script `resize` requests, applied in order with the other events
+  std::deque<std::string> injectedCompositions;
+  bool compositionPending = false;
 };
 
 namespace {
 constexpr Sint32 kInjectedTextCode = 1;  // SDL_EVENT_USER code marking one entry of injectedText
 constexpr Sint32 kInjectedResizeCode = 2;  // ... and one entry of injectedResizes
+constexpr Sint32 kInjectedCompositionCode = 3;
 }
 
 namespace {
@@ -59,6 +62,29 @@ bool parseKeySpec(const std::string& spec, SDL_Keymod& mod, SDL_Keycode& key, SD
   key = SDL_GetKeyFromName(name.c_str());
   scan = SDL_GetScancodeFromName(name.c_str());
   return key != SDLK_UNKNOWN && scan != SDL_SCANCODE_UNKNOWN;
+}
+
+bool isEditingKey(SDL_Keycode key) {
+  switch (key) {
+    case SDLK_BACKSPACE:
+    case SDLK_DELETE:
+    case SDLK_LEFT:
+    case SDLK_RIGHT:
+    case SDLK_HOME:
+    case SDLK_END:
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+    case SDLK_ESCAPE:
+    case SDLK_TAB: return true;
+    default: return false;
+  }
+}
+
+InputEvent compositionEvent(std::string text) {
+  InputEvent e;
+  e.type = InputEvent::Type::Composition;
+  e.key = std::move(text);
+  return e;
 }
 
 bool inLogicalArea(float x, float y) { return x >= 0 && y >= 0 && x < kLogicalWidth && y < kLogicalHeight; }
@@ -156,22 +182,35 @@ void Window::setTextInput(bool on, float lx, float ly, float lw, float lh) {
     SDL_RenderCoordinatesToWindow(impl_->renderer, lx + lw, ly + lh, &x1, &y1);
     const SDL_Rect area{static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1 - x0), static_cast<int>(y1 - y0)};
     SDL_SetTextInputArea(impl_->window, &area, 0);
-    if (!textInput_) SDL_StartTextInput(impl_->window);  // typed characters arrive as SDL_EVENT_TEXT_INPUT
+    if (!textInput_) {
+      impl_->compositionPending = false;
+      SDL_StartTextInput(impl_->window);
+    }
   } else if (textInput_) {
+    clearComposition();
     SDL_StopTextInput(impl_->window);
   }
 #ifdef __EMSCRIPTEN__
   // SDL's web backend has no on-screen keyboard: the page raises one (packaging/web/index.html's chocoTextInput)
-  // and feeds what is typed back through choco_web_text / choco_web_key below.
+  // and feeds what is typed back through choco_web_text / choco_web_compose / choco_web_key below.
   if (on != textInput_) EM_ASM({ chocoTextInput($0); }, on ? 1 : 0);
 #endif
   textInput_ = on;
+}
+
+void Window::clearComposition() {
+  if (!impl_->window) return;
+  SDL_ClearComposition(impl_->window);
+  impl_->compositionPending = false;
 }
 
 #ifdef __EMSCRIPTEN__
 extern "C" {
 EMSCRIPTEN_KEEPALIVE void choco_web_text(const char* utf8) {
   if (webWindow) webWindow->injectText(utf8);
+}
+EMSCRIPTEN_KEEPALIVE void choco_web_compose(const char* utf8) {  // the pending composition; empty ends it
+  if (webWindow) webWindow->injectComposition(utf8);
 }
 EMSCRIPTEN_KEEPALIVE void choco_web_key(const char* spec) {
   if (webWindow && !webWindow->injectKey(spec)) diag::out("[input] web keyboard: unknown key '%s'\n", spec);
@@ -340,6 +379,10 @@ std::vector<InputEvent> Window::pollEvents() {
           out.push_back(e);
           break;
         }
+        if (impl_->compositionPending && isEditingKey(ev.key.key)) {
+          diag::logInput(false, "[input] key %s dropped (composition pending)\n", SDL_GetKeyName(ev.key.key));
+          break;
+        }
         InputEvent e;
         e.type = InputEvent::Type::Key;
         e.key = SDL_GetKeyName(ev.key.key);
@@ -351,11 +394,20 @@ std::vector<InputEvent> Window::pollEvents() {
         out.push_back(e);
         break;
       }
+      case SDL_EVENT_TEXT_EDITING: {
+        std::string text = ev.edit.text ? ev.edit.text : "";
+        impl_->compositionPending = !text.empty();
+        out.push_back(compositionEvent(std::move(text)));
+        break;
+      }
       case SDL_EVENT_TEXT_INPUT: {
         InputEvent e;
         e.type = InputEvent::Type::Text;
         e.key = ev.text.text ? ev.text.text : "";
-        if (!e.key.empty()) out.push_back(e);
+        if (!e.key.empty()) {
+          impl_->compositionPending = false;
+          out.push_back(e);
+        }
         break;
       }
       case SDL_EVENT_USER:
@@ -369,10 +421,23 @@ std::vector<InputEvent> Window::pollEvents() {
           e.type = InputEvent::Type::Text;
           e.key = std::move(impl_->injectedText.front());
           impl_->injectedText.pop_front();
+          impl_->compositionPending = false;
           out.push_back(std::move(e));
+        } else if (ev.user.code == kInjectedCompositionCode && !impl_->injectedCompositions.empty()) {
+          std::string text = std::move(impl_->injectedCompositions.front());
+          impl_->injectedCompositions.pop_front();
+          impl_->compositionPending = !text.empty();
+          out.push_back(compositionEvent(std::move(text)));
         }
         break;
-      case SDL_EVENT_WINDOW_FOCUS_LOST:
+      case SDL_EVENT_WINDOW_FOCUS_LOST: {
+        // SDL stops text input itself here and starts it again on focus gain, so a pending composition ends without an
+        // editing event: end it for the field and the key rule.
+        const bool wasComposing = impl_->compositionPending;
+        clearComposition();
+        if (wasComposing) out.push_back(compositionEvent({}));
+      }
+        [[fallthrough]];
       case SDL_EVENT_WINDOW_MINIMIZED:
       case SDL_EVENT_DID_ENTER_BACKGROUND:
       case SDL_EVENT_WINDOW_FOCUS_GAINED:
@@ -680,6 +745,15 @@ void Window::injectText(const std::string& utf8) {
   ev.type = SDL_EVENT_USER;
   ev.user.windowID = SDL_GetWindowID(impl_->window);
   ev.user.code = kInjectedTextCode;
+  SDL_PushEvent(&ev);
+}
+
+void Window::injectComposition(const std::string& utf8) {
+  impl_->injectedCompositions.push_back(utf8);
+  SDL_Event ev{};
+  ev.type = SDL_EVENT_USER;
+  ev.user.windowID = SDL_GetWindowID(impl_->window);
+  ev.user.code = kInjectedCompositionCode;
   SDL_PushEvent(&ev);
 }
 

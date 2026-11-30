@@ -76,6 +76,13 @@ struct TypingSound {
   const char *suffix = "";
 };
 
+// A text field that takes accented Latin letters: the window's name, and the Lua
+// global whose current value the field's `ignore` string must equal.
+struct UnicodeField {
+  const char *window;
+  const char *ignoreGlobal;
+};
+
 // Plain per-game data the engine and the app read.
 struct GameProfile {
   const char *id;           // the --game value: "choc3", "choc2", "choc1"
@@ -113,6 +120,8 @@ struct GameProfile {
   // with the skinned arrow; the factories swap gun vs arrow through the same
   // setter.
   const char *bootCursor = "";
+  // The fields outside `utf8` and `password` ones that take accented letters; none listed = ASCII only.
+  std::vector<UnicodeField> unicodeFields = {};
   // The entry script the host runs in Main's coroutine (last, so the
   // Chocolatier profiles can stay as they are). Chocolatier's SDK opens with
   // ui/mainloop.lua (ChocoThreeMain, 000101a0); Diner Dash 2's SDK-3.4 wrapper

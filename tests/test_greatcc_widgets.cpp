@@ -284,6 +284,8 @@ TEST_CASE("RTextEditDisable: HandleKeyHit's rule as a truth table") {
       {" ", 0, ' ', true, true},    // a second space on a blank field
       {" A ", 1, 8, true, true},    // trimmed to one character
       {" AB ", 1, 8, true, false},
+      {"\xC3\xAB", 1, 8, true, true},
+      {"A\xC3\xAB", 1, 8, true, false},
   };
   for (const Row& r : rows) {
     INFO("text '" << r.text << "' type " << r.type << " ch " << r.ch << " handled " << r.handled);
@@ -346,6 +348,43 @@ TEST_CASE("RTextEditDisable: keys are judged with the text from before the edit"
   CHECK_FALSE(r.ok->disabled());
   CHECK_FALSE(r.edit->typeCharacter("T"));
   CHECK_FALSE(r.ok->disabled());
+}
+
+TEST_CASE("RTextEditDisable: Backspace on a lone two-byte letter disables the button") {
+  NameRig r("");
+  r.edit->setLabel("\xC3\xAB");
+  r.edit->evaluateKey(0, 'x', true);
+  REQUIRE_FALSE(r.ok->disabled());
+  r.edit->typeCharacter("\b");
+  CHECK(r.edit->text().empty());
+  CHECK(r.ok->disabled());
+}
+
+TEST_CASE("RTextEditDisable: Delete on a lone letter disables the button") {
+  NameRig r("");
+  r.edit->typeCharacter("A");
+  REQUIRE_FALSE(r.ok->disabled());
+  r.edit->setLabel("A");
+  r.edit->editKey("Left");
+  r.edit->evaluateKey(0, 'x', true);
+  REQUIRE_FALSE(r.ok->disabled());
+  r.edit->editKey("Delete");
+  CHECK(r.edit->text().empty());
+  CHECK(r.ok->disabled());
+}
+
+TEST_CASE("RTextEditDisable: moving the cursor leaves the button as it was") {
+  NameRig typed("");
+  typed.edit->typeCharacter("A");
+  NameRig initial("A");
+  for (const char* key : {"Left", "Left", "Right", "Right"}) {
+    INFO(key);
+    typed.edit->editKey(key);
+    CHECK_FALSE(typed.ok->disabled());
+    initial.edit->editKey(key);
+    CHECK(initial.ok->disabled());
+  }
+  CHECK(typed.edit->caretByte() == 1);
 }
 
 // ================================================================ KSplit9Image
