@@ -17,7 +17,7 @@ if(CHOCO_RELEASE)
   set(SDL_FORCE_STATIC_VCRT ON CACHE BOOL "" FORCE)
 endif()
 
-project(chocolatier_engine VERSION 1.2 LANGUAGES C CXX)
+project(chocolatier_engine VERSION 1.3 LANGUAGES C CXX)
 
 # Visual Studio generators compile one file at a time per project unless /MP is set (/m only parallelises across projects).
 if(MSVC)

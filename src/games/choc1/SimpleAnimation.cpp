@@ -4,6 +4,10 @@
 #include <cmath>
 #include <cstdio>
 
+extern "C" {
+#include "lua.h"
+}
+
 #include "gfx/SheetCache.h"
 #include "gfx/TextureCache.h"
 #include "ui/DrawContext.h"
@@ -11,6 +15,25 @@
 #include "ui/WindowManager.h"
 
 namespace choco::game::choc1 {
+
+namespace {
+
+// Whether the enhancement overlay asks for a clock that keeps running under a modal (Enhance.livePort;
+// docs/design/enhancements.md section 5).
+bool overlayLivePort(lua_State* L) {
+  const int top = lua_gettop(L);
+  lua_getglobal(L, "Enhance");
+  bool on = false;
+  if (lua_istable(L, -1)) {
+    lua_pushstring(L, "livePort");
+    lua_gettable(L, -2);
+    on = lua_toboolean(L, -1) != 0;
+  }
+  lua_settop(L, top);
+  return on;
+}
+
+}  // namespace
 
 PolylinePath::PolylinePath(int timeMs, bool loop, std::vector<Point> points, bool skip)
     : time_(timeMs > 0 ? timeMs : 1), loop_(loop), points_(std::move(points)), skip_(skip) {
@@ -94,6 +117,7 @@ std::vector<float> SimpleAnimation::tileOffsets(float start, float tile, float l
 
 void SimpleAnimation::init(const ui::Style& style) {
   Window::init(style);
+  livePort_ = overlayLivePort(ctx_.lua.L());
   const std::string anim = style.stringOr("anim");
   const std::string image = style.stringOr("image");
   scale_ = style.numberOr("scale", 1);
@@ -140,7 +164,7 @@ void SimpleAnimation::init(const ui::Style& style) {
 void SimpleAnimation::drawOutside(ui::DrawContext& ctx) const {
   if (ctx.alpha <= 0) return;
   const float sc = static_cast<float>(scale_);
-  const double now = manager().modalNow(*this);
+  const double now = livePort_ ? manager().nowMs() : manager().modalNow(*this);
   if (!started_) {
     started_ = true;
     startMs_ = now - static_cast<double>(randomMs_);  // may be negative: the clock origin is not

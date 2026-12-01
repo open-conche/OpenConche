@@ -9,6 +9,8 @@
 #include "games/choc1/Choc1World.h"
 #include "games/choc1/SimpleAnimation.h"
 #include "games/common/MoneyCounter.h"
+#include "gfx/RecordingRenderer.h"
+#include "ui/DrawContext.h"
 #include "ScriptHarness.h"
 #include "ui/widgets/TextWidgets.h"
 #include "ui/widgets/Widgets.h"
@@ -244,4 +246,36 @@ TEST_CASE("SimpleAnimation: heading and the mirror rule") {
   CHECK_FALSE(SimpleAnimation::mirrored(true, false, 0));
   CHECK_FALSE(SimpleAnimation::mirrored(false, true, diag.heading(10)));
   CHECK_FALSE(SimpleAnimation::mirrored(true, true, PolylinePath(1000, false, {{0, 0}, {0, 50}}).heading(10)));
+}
+
+TEST_CASE("SimpleAnimation: under a pushed modal it advances only with Enhance.livePort") {
+  for (const bool live : {false, true}) {
+    MenuEnv e;
+    REQUIRE(e.booted);
+    REQUIRE(e.run(live ? "Enhance = { livePort = true }" : "Enhance = nil") == 0);
+    ui::ModalWindow& low = e.wm.pushModal("view");
+    auto anim = std::make_unique<game::choc1::SimpleAnimation>(e.wm, e.ctx);
+    auto path = std::make_shared<ui::MapStyle>();
+    path->set("time", 10000.0).set("loop", 1.0);
+    for (const double x : {0.0, 1000.0}) {
+      auto pt = std::make_shared<ui::MapStyle>();
+      pt->append(x).append(0.0);
+      path->append(pt);
+    }
+    ui::MapStyle style;
+    style.set("path", path);
+    anim->init(style);
+    anim->setSize(10, 10);  // no picture in the fixture: a window of no size is not drawn
+    game::choc1::SimpleAnimation& a = *anim;
+    low.adoptFront(std::move(anim));
+    gfx::RecordingRenderer rr;
+    auto draw = [&] { ui::drawWindow(low, {rr, {0, 0}, 1}); };
+    e.wm.setNowMs(1000);
+    draw();  // the start stamp
+    e.wm.pushModal("dialog");
+    e.wm.setNowMs(5000);
+    draw();
+    // 4000 ms after the first draw on the platform clock (x = 400), none on the stopped modal clock
+    CHECK(a.detail().find(live ? "pos=400,0" : "pos=0,0") != std::string::npos);
+  }
 }

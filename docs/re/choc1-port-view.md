@@ -248,6 +248,76 @@ the `DAT_005330a0` rollover-disable counter, `UtilDisableWindow`/`UtilEnableWind
 and `Simulator.EnterPort`. Not decoded here: the internals of `TMapScreen`, vehicle choice, speed per leg, encounter triggers, the sound used.
 The engine's `MapScreen` supplies these natives (`choc1-map.md`).
 
+## 4. Port animations under a modal (UI over the port view)
+
+Question: do the port view's `SimpleAnimation` windows keep running while a market, factory, dialog or pause menu is on top?
+
+### 4.1 What the original does
+
+* **Clock (fact, from 2.2 and 2.4 above):** `TSimpleAnimation` stores `Timer` (the application millisecond clock, `00426d90`/`00426c90`) at
+  creation and computes `elapsed = Timer() - start` at every draw. It reads no `TClock` and owns no task: the position and frame are a pure
+  function of the platform time at draw. `docs/re/window-system.md` section 5 (line 505) says `Timer` is the platform timer, and only
+  `TAnimTask`s given a modal clock (`GetWindowAnim`) freeze while covered. `TSimpleAnimation` is not one. So **a covered port view's
+  animations do not freeze in time**: wherever it is drawn the boat is where the wall clock puts it, as if it had never stopped.
+* **Drawing under a modal (fact, window-system.md 6.3):** `DrawLayer` draws the whole modal chain bottom to top, starting at the highest
+  modal that has flag 0x800 *and* is exactly screen sized (an opaque full-screen child); modals below that are skipped. A modal that does
+  not set it leaves the port view drawn underneath, and `DoDraw` of the port modal calls the animations' draw each time.
+* **Redraw trigger (inference, not pinned):** the screen is redrawn only when the dirty byte (`+0x27`) is set and at most every 12 ms.
+  Something must set it each frame for the sea to move: the likely source is the `SetUpdateRate(24)` task (`TRedrawTask`, vtable of
+  `00403320`; Lua `mainloop.lua` passes `kDefaultUpdateRate`), whose name says it redraws. Which task list owns it (platform list, ctx 1,
+  or the top modal's) was not read. `HandleEvent` idle runs the top modal's task list only (choc1-rollover-and-quirks.md 6.6), so if the
+  task were on the port modal it would stop while a dialog is on top and the screen would repaint only on input or when a dialog's own
+  task sets the dirty flag. **Unknown**, see 4.4.
+* **Net (inference):** the original most likely keeps the port animating behind dialogs that leave it visible; it was not seen running.
+  The Chocolatier 1 factory mini-game calls `SetUpdateRate(0)` while its setup shows and restores it afterwards
+  (`choc1-factory.md` lines 60 and 75), which fits the redraw task being what drives continuous drawing.
+* This also contradicts the sentence in 6.6 of `choc1-rollover-and-quirks.md` that animations of a covered modal "do not run" for
+  `SimpleAnimation`: that holds for task-driven windows (the factory game's 10 ms task); the animation is clock-driven and needs no task.
+
+### 4.2 Which UIs leave the port visible (fact for the UI structure from `tests`/screenshots of the engine run on the shipped Lua; inference for the original's draw)
+
+Checked headless with the shipped Lua in the engine (`ui/portview.lua` base modal, depth 3 = Screen, port, dialog):
+
+| UI | How it opens | Port view visible? |
+| --- | --- | --- |
+| Market buy/sell `ui/buysell.lua` (Ferry Market) | modal over the port (`DisplayDialog`-style) | yes: sky, clouds and the left/right edge show; the buying window covers about x 48-745, y 50-390 and the receipt strip; the port-view ledger at the bottom stays |
+| Character dialogs `ui/chartalk.lua`, `ui/okdialog.lua`, `ui/yndialog.lua`, `ui/reward.lua`, `ui/dialog.lua` (factory status, mini-game start) | `DisplayDialog` over the port | yes, partly: the chartalk frame covers about x 140-660, y 60-350; clouds, steamship sails and the lighthouse stay visible |
+| Pause menu `ui/pausedialog.lua` | modal over the port | yes: a 250 px wide panel (x about 280-520), the rest of the port animates around it |
+| Factory mini-game | `DisplayDialog{"ui/dialog.lua", body={name="minigame", ...}}` (choc1-factory.md 3) | inference: a dialog frame like the others, port visible around it (the 600 px class of frame; not screenshotted) |
+| Map `ui/map.lua` | `SwapToModal` from the port (replaces it, `port.lua:281-293`, choc1-map.md) | the port view does not exist while the map is shown; on arrival `SwapToModal("ui/portview.lua")` builds a fresh one (fresh animation starts) |
+| Logo builder, main menu entry | `DoModal`, then `SwapToModal("ui/portview.lua")` | built later; not an overlay on a live port |
+
+No dialog is screen-sized (the largest frames are about 500x300), so by the 0x800 test above none of them would hide the port in
+the original (inference: 0x800 plus an exactly 800x600 child; none of the shipped dialogs builds one, not exhaustively checked in the Lua).
+The main menu's `SimpleAnimation` (`buttonhighlight`) is affected the same way when Options or a dialog opens over it.
+
+### 4.3 How the engine freezes them today (fact, read from the code)
+
+* `src/games/choc1/SimpleAnimation.cpp:163` (`drawOutside`) reads `manager().modalNow(*this)` **only with enhancements off** (with `Enhance.livePort` it reads the platform `manager().nowMs()`, section 4.4); the start time is the first draw's value
+  (`:164-167`, minus the `random` back-date), `elapsed = now - startMs_`, and the path and frame come from it. The freeze described here is today's behaviour with enhancements off only.
+* `src/ui/WindowManager.cpp:135-143`: `modalNow` returns the clock of the nearest enclosing modal (`ModalClock::read`, `src/ui/Window.h:27-44`).
+* The clock stops in `WindowManager::pushModal` (`src/ui/WindowManager.cpp:85`, `modals_.back()->clock.pause(nowMs_)`) and resumes, minus the
+  gap, in `popTop` (`:115`, `clock.start(nowMs_)`). The platform time comes from `App.cpp:879` (`setNowMs`) and `:1043` (`tickWindowAnimations`).
+* `WindowManager::draw` (`:317-320`) draws every modal in the chain with no 0x800 culling, so the port is drawn under every dialog (as the
+  original does for non-opaque ones); only its clock is stopped. Repaint is every frame, so there is no dirty-flag gating to model.
+* Other choc1 animated windows on the port view: none. `Bitmap`/`BitmapTint` are static; `UtilPulseImage` and the money counter run
+  from `Choc1World` on `world->nowMs()` (platform) and do not stop (`Choc1Windows.cpp:64-83`). The map trip (`MapScreen.cpp:152-170`) and
+  `Finale.cpp:81` also read `modalNow` but are not port-view windows. `FactoryGame` uses `startWindowAnimation` (modal clock, intended: it
+  must pause under its own warning dialog).
+
+### 4.4 What a change would touch, and the verdict
+
+* To follow the exe, `SimpleAnimation::drawOutside` should read the platform time `manager().nowMs()` (`WindowManager.h:304`, an existing
+  accessor) instead of `modalNow`; nothing else in `src/games/choc1/` needs to change. Keep the first-draw start (the exe stamps creation
+  time; same thing for a port built and drawn in one frame).
+* **Outcome:** it shipped as the `Enhance.livePort` enhancement (`docs/design/enhancements.md`), not as a fidelity fix, because the redraw question below is unresolved: the exe's clock says the animations keep running, but whether the covered port is repainted is unknown, so the freeze may be what the original shows.
+* **Verdict (inference):** by the exe's clock the freeze is an engine deviation, so this is a fidelity fix, not an enhancement, **with
+  one caveat**: if the original does not repaint the covered port (the redraw task living on the covered modal), the player would see the
+  port frozen between inputs. That cannot be settled without reading the owner of the `SetUpdateRate` task (`00403320`/`004032e0`) and
+  the redraw trigger in `TWindowManager`. If it turns out to be a stop, the change belongs under `docs/design/enhancements.md`.
+* The choc1 main menu animation and any Lua that checks animation phase after a dialog would see a time jump of the dialog's length
+  (the original does too).
+
 ## Unknown
 
 * ~~Why the engine reports 797 for the Rollover (1.4 item 2)~~ **Answered.** The generic init skipped the block (x=-3, w=0), so left stayed 0; `Window::postChildrenInit` then ran the generic layout again at a moment when the window already had a non-zero size (traced: the pass sees x=-3 in the style with a non-zero current width), the range test passed, the "left is 0" rule let the new x through and the negative wrapped to 800 - 3 = 797. Which call gave the window its size before that pass was not pinned down. Fix (inference, the exe's order is not fully read): raw x/y after the generic init (as the exe) **and again after the union size** (so a late generic pass cannot undo it); left/top are then non-zero-safe for x=-3 and the two orders give the same -3,53,198,143.
@@ -259,3 +329,6 @@ The engine's `MapScreen` supplies these natives (`choc1-map.md`).
 * The initial value of the frame period `+0x4c` when `fps <= 0` (no shipped use).
 * `LinearPath` with `skip` when the last segment (or every segment) is dropped: whether the finished position (`t >= time`) is the current point `+0x0c` (the far side) or the last kept segment's end is not established; the engine uses the last kept segment's end (the first point while running when all are dropped). No shipped route does this.
 * `TMapScreen` internals and the travel animation (3).
+* Port-animation behaviour under modals (section 4): the owner (platform list or top modal) and the redraw role of the `SetUpdateRate` task, and
+  whether the covered port is repainted every frame in the original. No decompiled sources were on disk for this pass (`re/decomp/` absent), so
+  section 4.1 rests on the earlier fact notes cited there, not a new read of the exe.

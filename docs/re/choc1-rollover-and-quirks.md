@@ -172,8 +172,8 @@ a port class and of any `HitTest` string; the `TSprite` methods were not read).
 * **Fall-through point:** same as C2 (6.1).
 * **Windows under a modal do not run:** fact for the mechanism: `TWindowManager::HandleEvent` event 1 runs the task list of the top modal only
   (`0042e3e0` -> `00455e60(top, 0)` -> `00430510`), and each `TModalWindow` owns its task manager at `+0x34`. So animations and tasks owned by a covered modal
-  do not run. Unknown: whether a covered modal's clock is also paused so its tasks resume without catching up (the C2 `TClock` pause/restart was not looked for);
-  `choc1-fit.md` 6 already relies on "modal clock" for `SimpleAnimation`.
+  do not run. Unknown: whether a covered modal's clock is also paused so its tasks resume without catching up (the C2 `TClock` pause/restart was not looked for).
+  `SimpleAnimation` itself reads the global `Timer` in the exe, not a modal clock (`choc1-port-view.md` 4.1); the engine's modal-clock read is its own choice (4.3).
 
 ## 7. How the shipped Lua uses `Rollover`
 

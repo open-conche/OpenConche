@@ -6,6 +6,9 @@
 
 local MAX_QUANTITY = 9999
 
+-- Read by the native SimpleAnimation when it is built: port animations keep running under a dialog.
+Enhance.livePort = true
+
 -- A global of the game that is a function / a table, or nil: the overlay only reads them.
 local function gfn(name)
 	local f = rawget(_G, name)

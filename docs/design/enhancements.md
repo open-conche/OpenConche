@@ -133,6 +133,13 @@ A Lua error in any hook is logged once per message text and counts as "not handl
 
 - Typing: the trade screen's quantity fields are made with `length=4`, so the original holds three typed digits while the
   number pad reaches four. `Enhance.textLimit` lets a numbers-only field of `length` 4 hold four digits.
+- Live port: the overlay sets `Enhance.livePort = true`, which the native `SimpleAnimation` reads when it is built. It then
+  times itself on the platform clock instead of the enclosing modal's (which stops while another modal is pushed above),
+  so boats, people and smoke on the port view keep moving under the market, factory dialogs, character talk, message
+  boxes and the pause dialog. Only the clock changes (random backdate, frame, path and mirror are as before). It is an
+  enhancement because whether the original repainted the covered port is unknown (docs/re/choc1-port-view.md section 4).
+  It applies to every SimpleAnimation, the main menu's `buttonhighlight` included. Other windows on the modal clock
+  (the factory game) are untouched.
 
 **Chocolatier 2** (`enhance_choc2.lua`)
 - Ledger messages and inventory tabs: with the pointer over the ledger and its messages or inventory page showing (the
@@ -171,6 +178,7 @@ The Great Chocolate Chase has no overlay.
   both hooks); every embedded overlay loading cleanly; a failing overlay booting as off; multi-notch presses of a
   close button; a replacement resumed into the Main coroutine; the per-variant lookup of the switch (moved install,
   shared folder); `games.cfg` round trip of the per-variant key.
+- `SimpleAnimation` under a pushed modal (tests/test_choc1_menu.cpp): advances with `Enhance.livePort`, frozen without it.
 - Scenarios (one per game, `--config enhancements=1`, skipped without the game's assets): the wheel in each
   place listed in section 5, and for Chocolatier 1 the three closes (nothing pending, affordable, not affordable).
   `choc1_enhance` (tests/check_choc1_enhance.py), `choc2_enhance` (tests/check_choc2_enhance.py), `vanilla_enhance` and `reforged_enhance` (tests/check_choc3_enhance.py,

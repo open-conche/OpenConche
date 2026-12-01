@@ -17,7 +17,9 @@
 // `flip` (default TRUE, only the clouds set false) mirrors the sprite while the
 // path heading is outside [0, pi), i.e. while it moves right (art faces left);
 // no path: never. Mirrored about the registration point. A still (`image`) is
-// drawn centred on the point, not from its corner.
+// drawn centred on the point, not from its corner. The clock is the enclosing modal's;
+// with the overlay's Enhance.livePort it is the platform clock, so the animation keeps
+// moving while a dialog is open above it.
 
 #include <memory>
 #include <string>
@@ -106,6 +108,7 @@ class SimpleAnimation : public ui::Window {
   float animX_ = 0, animY_ = 0;
   int fps_ = 10;
   bool flip_ = true;
+  bool livePort_ = false;  // Enhance.livePort: the platform clock, not the enclosing modal's, which stops under a dialog
   float xtile_ = 8000, ytile_ = 6000;
   PolylinePath path_;
   bool hasPath_ = false;
