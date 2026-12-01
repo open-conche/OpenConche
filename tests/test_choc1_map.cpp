@@ -2,6 +2,7 @@
 // ResumeTravel natives.
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <string>
 
 #include "ScriptHarness.h"
@@ -238,4 +239,75 @@ TEST_CASE("MapScreen: a trip torn down mid-way lowers the Rollover gate") {
   e.wm.destroyWindow(*e.screen());
   e.wm.clearDestroyed();
   CHECK(e.world().mapTrips == 0);
+}
+
+// docs/re/choc1-map.md 3.6: the path table's skip flag drops a segment of length >= 750 (the wrap hop).
+TEST_CASE("PolylinePath skip: the wrap segment adds no length and the position jumps across it") {
+  using P = f1::PolylinePath;
+  const std::vector<P::Point> sulawesi{{110, 132}, {73, 204}, {39, 234}, {0, 265}, {799, 265}, {704, 233}, {670, 248}};
+  const double visible = std::hypot(37, 72) + std::hypot(34, 30) + std::hypot(39, 31) + std::hypot(95, 32) + std::hypot(34, 15);
+  const P p(6000, false, sulawesi, true);
+  CHECK(p.segmentCount() == 5);
+  CHECK(p.totalLength() == doctest::Approx(visible));
+  CHECK(visible == doctest::Approx(313).epsilon(0.01));
+  const double beforeGap = std::hypot(37, 72) + std::hypot(34, 30) + std::hypot(39, 31);
+  const long long tGap = static_cast<long long>(beforeGap / visible * 6000);
+  CHECK(p.at(tGap - 20).x < 5);
+  CHECK(p.at(tGap + 20).x > 790);  // the far side, not swept across the middle
+  CHECK(p.at(0).x == doctest::Approx(110));
+  CHECK(p.at(6000).x == doctest::Approx(670));
+  // heading comes from the real segments: left before the gap and after it
+  CHECK(p.heading(tGap - 20) > 0);
+  CHECK(p.heading(tGap + 20) > 0);
+  // no sampled position lies strictly inside the map's middle during the wrap
+  for (long long t = 0; t <= 6000; t += 10) {
+    const double x = p.at(t).x;
+    CHECK_FALSE((x < 0 || x > 799));
+    if (t >= tGap - 100 && t <= tGap + 100) CHECK((x < 40 || x > 700));
+  }
+  // skip off: the same points walk the whole 799 px hop
+  const P no(6000, false, sulawesi, false);
+  CHECK(no.segmentCount() == 6);
+  CHECK(no.totalLength() == doctest::Approx(visible + 799));
+  CHECK(no.at(3000).x > 100);
+  CHECK(no.at(3000).x < 700);
+}
+
+TEST_CASE("PolylinePath skip: the 750 boundary (exactly 750 dropped, 749.9 kept)") {
+  using P = f1::PolylinePath;
+  CHECK(P(1000, false, {{0, 0}, {750, 0}, {760, 0}}, true).totalLength() == doctest::Approx(10));
+  CHECK(P(1000, false, {{0, 0}, {749.9, 0}, {760, 0}}, true).segmentCount() == 2);
+  // the last segment dropped: the finished position is not established in the RE; the engine uses the last kept segment's end
+  const P tail(1000, false, {{0, 0}, {10, 0}, {800, 0}}, true);
+  CHECK(tail.at(1000).x == doctest::Approx(10));
+  CHECK(tail.at(500).x == doctest::Approx(5));
+  // every segment dropped: the first point while running (a zero-length segment), heading 0
+  const P all(1000, false, {{5, 7}, {900, 7}}, true);
+  CHECK(all.segmentCount() == 0);
+  CHECK(all.at(500).x == doctest::Approx(5));
+  CHECK(all.heading(500) == 0);
+  // a plain path is unchanged by skip when nothing is long
+  CHECK(P(1000, false, {{0, 0}, {100, 0}}, true).at(500).x == doctest::Approx(50));
+}
+
+TEST_CASE("AnimateTravel: a wrapping leg's skip flag reaches the MapScreen path (the vehicle never sweeps the map)") {
+  MapEnv e;
+  REQUIRE(e.booted);
+  REQUIRE(e.run("route = { endName = 'sulawesi', legs = { { time = 3, path = { skip = true, {110,132}, {73,204}, {39,234}, {0,265}, "
+                "{799,265}, {704,233}, {670,248} } } } }") == 0);
+  REQUIRE(e.run("AnimateTravel(route)") == 0);
+  const f1::MapTrip& trip = e.screen()->trip();
+  REQUIRE(trip.legCount() == 1);
+  CHECK(trip.legs()[0].path.segmentCount() == 5);
+  CHECK(trip.legs()[0].path.totalLength() < 400);
+  bool sawLeft = false, sawRight = false;
+  for (double ms = 62; ms < 5900; ms += 62) {
+    e.advance(ms);
+    const double x = trip.pos().x;
+    if (x < 5) sawLeft = true;
+    if (sawLeft && x > 700) sawRight = true;
+    CHECK((x < 120 || x > 650));  // never in the middle of the map
+  }
+  CHECK(sawLeft);
+  CHECK(sawRight);
 }

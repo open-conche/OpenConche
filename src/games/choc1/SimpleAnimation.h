@@ -38,8 +38,11 @@ class PolylinePath {
     double x = 0, y = 0;
   };
   PolylinePath() = default;
-  PolylinePath(int timeMs, bool loop, std::vector<Point> points);
-  // Loop: t modulo time; then t >= time is the last point. Empty path: (0, 0).
+  // `skip` (the path table's flag): a segment of length >= 750 is dropped from the walk (it adds nothing to the total, the
+  // position jumps across it); the next segment starts at the new point (docs/re/choc1-map.md 3.6).
+  PolylinePath(int timeMs, bool loop, std::vector<Point> points, bool skip = false);
+  // Loop: t modulo time; then t >= time is the end of the last kept segment (the last point when none was dropped; with
+  // skip dropping the last segment or all of them, the exe's finished position is not established). Empty path: (0, 0).
   Point at(long long elapsedMs) const;
   // The heading the exe derives for the segment under the time (the last
   // segment once stopped at the end): acos(nx) of the normalised direction,
@@ -49,11 +52,21 @@ class PolylinePath {
   int timeMs() const { return time_; }
   bool loop() const { return loop_; }
   const std::vector<Point>& points() const { return points_; }
+  bool skip() const { return skip_; }
+  // The summed length of the segments that were kept.
+  double totalLength() const { return total_; }
+  std::size_t segmentCount() const { return segs_.size(); }
 
  private:
+  struct Segment {
+    Point a, b;
+    double len = 0;
+  };
   int time_ = 1000;
   bool loop_ = false;
   std::vector<Point> points_;
+  bool skip_ = false;
+  std::vector<Segment> segs_;  // the surviving segments, in order
   double total_ = 0;
 };
 

@@ -188,8 +188,9 @@ the native reads:
 * `endName` (string): the destination port name. Stored (`+0x58`) and used for the arrival command and the sting.
 * `legs` (array, 1..n, no gaps; the loop stops at the first nil): each a leg table with
   * `path`: a path table in the format of `choc1-port-view.md` section 2.3: `{ skip=<bool>, {x1,y1}, {x2,y2}, ... }` (built by `LLeg:GetPath`, `travel.lua:53-70`:
-    `{skip=true, {startPort.mapx, startPort.mapy}, <waypoints...>, {endPort.mapx, endPort.mapy}}`). The native builds a `LinearPath` from it with the
-    port-view loader (`00417650` -> `00419e20`);
+    `{skip=true, {startPort.mapx, startPort.mapy}, <waypoints...>, {endPort.mapx, endPort.mapy}}`; the `true` is a literal, `travel.lua:58`, confirmed in the
+    bytecode). The native builds a `LinearPath` from it with the port-view loader (`00417650` -> `00419e20`); **with `skip` true the loader drops any segment of length >= 750 px**
+    (`choc1-port-view.md` 2.3, `00419d00`), which is how the wrap-around routes jump from one map edge to the other (section 3.6);
   * `time` (number, **weeks**, default 1.0 if missing): the leg's duration is `round(time * 2000)` ms; **this overwrites the path's own `time` field** (`path+4`);
   * `vehicle` (string, default `"boat"`): the vehicle for this leg (`"boat"`, `"train"`, `"airship"` occur).
 
@@ -270,6 +271,76 @@ ledger or date drawn by the window.
 No date or money change, no `UpdateDynamicWindow`, no message, no window enable/disable (the Lua disables `map recipe pause` before the call and nothing re-enables them
 here; they are inside the map modal that `EnterPort` swaps away), no music start (only the fade of step 5; `ArriveAtPort` queues the next track with `BackgroundMusic()`).
 
+### 3.6 Wrap-around routes and the `skip` jump (fact unless marked; `00419d00`, `00419e20`, `004195a0`, `00417750`, `travel.lua:53-90`, `data/routes.lua`)
+
+**The rule.** Every leg path except the airship's carries `skip = true` (`GetPath` at `travel.lua:58`, `CreateReverseLeg` at `travel.lua:79`, both literal; the airship
+route at `travel.lua:275` is `skip = false`). The loader drops a segment when `skip` is true and its Euclidean length is `>= 750` (float constant at `004e8958`;
+`750.0f <= L`, an exact 750 is dropped). The **current point still moves to the far end**, the dropped length is **not added to the total** (`+0x24`), and no segment
+record exists for the gap. So:
+
+* Leg time (`round(time*2000)` ms) is spread over the *remaining* segments by arc length: the vehicle moves at a constant speed along the visible part only.
+* At the instant the walked distance reaches the end of the last segment before the gap, the evaluated position becomes the first point of the next segment
+  (a teleport; there is no interpolation, nothing is drawn across the screen). The vehicle therefore leaves at the edge it was heading to and appears at the opposite edge.
+* Heading (`+0x94`) is always the direction of a real segment, so the flip never reflects the gap.
+* The dot sampler (`00417750`) evaluates the same path every 200 ms leg time (vtable slot at `+8`, i.e. `evaluate`) and stores the sampled positions, so dots also jump
+  with the path: no dots are placed across the gap, and the dots on each side lie on the visible segments.
+* The draw (`004167d0`) draws the vehicle at `(+0x8c)` (section 3.4); no special handling for the jump is involved (the earlier read of 3.4 shows none). Whether a clip cuts a sprite sitting at x = 0 or 799 is not established (inference: no clip beyond the window itself; see Unknown).
+* Reversed legs: `CreateReverseLeg` builds `{skip=true}` and inserts the original points one by one at index 1 (`table.insert(path, 1, p)`, `travel.lua:83`), i.e. the same
+  points in reverse order with the same literal `skip=true` (the original's `skip` field is not copied, the literal is). The reverse of a wrap leg therefore wraps too, 799 px segment still dropped.
+  `LLeg:ByRoute(a, b)` falls back to the reverse of the defined `(b, a)` leg (`travel.lua:39-50`); `LRoute:ByRoute` the same for routes (`travel.lua:178-187`); `PostProcessAll`
+  (`travel.lua:239-246`) forces all of this at load.
+
+**The data (fact; port y values below include `mapYOffset = 17`, waypoint y include it too, `travel.lua:161`).** Only one segment length in the whole route table is
+`>= 750`: the waypoint pair `(0, 248+17)` -> `(799, 248+17)`, 799 px long, a hop across the whole map. Five defined legs contain it (each with `time = 3`, `vehicle` default boat):
+
+| leg (as defined, `data/routes.lua`) | polyline after offset | visible length (px, rounded) |
+| --- | --- | --- |
+| San Francisco -> Hong Kong (line 86) | (110,132) (73,204) (39,234) (0,265) **jump** (799,265) (704,233) (670,198) (634,178) | about 366 |
+| San Francisco -> Sulawesi (line 87) | (110,132) (73,204) (39,234) (0,265) **jump** (799,265) (704,233) (670,248) | about 313 |
+| San Francisco -> Sydney (line 88) | (110,132) (73,204) (39,234) (0,265) **jump** (799,265) (783,305) (761,331) (755,363) (740,360) | about 301 |
+| Quito -> Hong Kong (line 96) | (183,248) (0,265) **jump** (799,265) (704,233) (670,198) (634,178) | about 374 |
+| Quito -> Sydney (line 98) | (183,248) (0,265) **jump** (799,265) (783,305) (761,331) (755,363) (740,360) | about 309 |
+
+These five are the only defined routes whose path leaves the map; they are all west-to-east in the data, so the **reversed** legs are the ones that are generated:
+Hong Kong -> San Francisco, Sulawesi -> San Francisco, Sydney -> San Francisco, Hong Kong -> Quito and Sydney -> Quito are `CreateReverseLeg` results (points reversed:
+e.g. Sulawesi -> San Francisco is (670,248) (704,233) (799,265) **jump** (0,265) (39,234) (73,204) (110,132)). The other 9 ports and every other leg stay on the map (longest other
+segment 189.9 px). The airship (`skip=false`) never jumps.
+
+**Via chains (fact; computed from the `via` fields).** A via route's legs are `LLeg(start, via)` followed by the legs of `LRoute(via, end)` (`GetLegs`, `travel.lua:192-218`), and a
+reversed route reverses the leg list and each leg (`travel.lua:220-236`). The 40 ordered port pairs whose trip contains a skipped segment (the jump leg is in brackets):
+
+(computed by expanding `routes.lua` with the `GetLegs`/reverse rules above; leg names abbreviate the ports):
+
+| trip | legs (jump leg in bold) |
+| --- | --- |
+| San Francisco -> Hong Kong / Sulawesi / Sydney | one leg, **SF -> target** |
+| San Francisco -> Colombo | **SF -> Hong Kong**, Hong Kong -> Colombo |
+| Merida, New York -> Hong Kong / Sulawesi / Sydney | start -> SF, **SF -> target** |
+| Merida, New York -> Colombo | start -> SF, **SF -> Hong Kong**, Hong Kong -> Colombo |
+| Quito -> Hong Kong / Sydney | one leg, **Quito -> target** |
+| Quito -> Colombo / Sulawesi | **Quito -> Hong Kong**, Hong Kong -> Colombo / Sulawesi |
+| Trinidad -> Hong Kong / Sydney | Trinidad -> Quito, **Quito -> target** |
+| Trinidad -> Colombo / Sulawesi | Trinidad -> Quito, **Quito -> Hong Kong**, Hong Kong -> Colombo / Sulawesi |
+| Hong Kong / Sulawesi / Sydney -> San Francisco | one leg, **target -> SF** (reversed leg) |
+| Hong Kong / Sulawesi / Sydney -> Merida, New York | **target -> SF**, SF -> Merida / New York |
+| Hong Kong, Sydney -> Quito | one leg, **target -> Quito** (reversed leg) |
+| Hong Kong, Sydney -> Trinidad | **target -> Quito**, Quito -> Trinidad |
+| Colombo -> San Francisco | Colombo -> Hong Kong, **Hong Kong -> SF** |
+| Colombo -> Merida, New York | Colombo -> Hong Kong, **Hong Kong -> SF**, SF -> Merida / New York |
+| Colombo -> Quito | Colombo -> Hong Kong, **Hong Kong -> Quito** |
+| Colombo -> Trinidad | Colombo -> Hong Kong, **Hong Kong -> Quito**, Quito -> Trinidad |
+| Sulawesi -> Quito | Sulawesi -> Hong Kong, **Hong Kong -> Quito** |
+| Sulawesi -> Trinidad | Sulawesi -> Hong Kong, **Hong Kong -> Quito**, Quito -> Trinidad |
+
+That is 40 ordered pairs in all (the script count). A Sulawesi trip to San Francisco is the direct reversed leg, not a via chain; Sydney -> Quito is direct. Rio de Janeiro,
+London, Accra, Istanbul and Mahajanga never use a jump leg (their east-bound routes go through Colombo/Hong Kong on-map paths, e.g. Istanbul -> Hong Kong and Mahajanga -> Sulawesi have
+their own direct on-map legs). In a multi-leg trip each leg is its own `LinearPath` with its own duration (`time` 3 weeks for a jump leg); the jump happens inside that leg only.
+
+**Engine implication (the rule an implementation must follow).** When building a leg polyline from `path` with `skip` true: process points in order; the first point only sets the
+current point; for each further point compute the Euclidean distance to the current point; if it is `>= 750` do not create a segment and do not add to the total length;
+always set current := point. Evaluate over the surviving segments only (total = sum of surviving lengths; position from `elapsed/duration * total`). Nothing else (clip, dot
+list, heading) needs special handling beyond that.
+
 ## 4. The Lua around the trip
 
 ### 4.1 `InitiateTravel(to)` (`sim/travel.lua:252-294`, fact)
@@ -333,7 +404,7 @@ evaluator that is callable from outside the `SimpleAnimation` class, a sheet dra
 ## 6. What an engine implementation needs (checklist)
 
 1. Window type `MapScreen` (`x y w h`, no children): load the three vehicle sheets and `image/traveldot` at construction; bind `AnimateTravel`, `PauseTravel`, `ResumeTravel`.
-2. `AnimateTravel(route)`: sections 3.1-3.2. Read `route.endName` and `route.legs[i].{path,time,vehicle}`; build per-leg polylines (the points in the table, `skip` as in 2.3), durations `round(time*2000)`, vehicles; set start clock; `mapTrips++`; mark active. Do nothing if `legs` is nil.
+2. `AnimateTravel(route)`: sections 3.1-3.2. Read `route.endName` and `route.legs[i].{path,time,vehicle}`; build per-leg polylines (the points in the table, `skip` as in 2.3 and section 3.6: segments of length >= 750 dropped, total excludes them), durations `round(time*2000)`, vehicles; set start clock; `mapTrips++`; mark active. Do nothing if `legs` is nil.
 3. Per update (62 ms or per frame): section 3.3 exactly: wall-clock deltas, week boundary count, one `TravelTick` per update at most, last-boundary sting, arrival one update later, `mapTrips--`, no `ArriveAtPort` twice (clear `active`).
 4. Draw: section 3.4.
 5. `PauseTravel`: stop advancing the clock (stop the timer). `ResumeTravel`: set `lastTime = now`, restart. Both are no-ops without an active trip, but must exist.
@@ -355,6 +426,7 @@ evaluator that is callable from outside the `SimpleAnimation` class, a sheet dra
 Settled or decided while implementing:
 
 * **Clock (inference, decision).** "Timer" is the owning modal's clock (`WindowManager::modalNow`), the same clock the 62 ms window animation runs on, so a dialog over the map (the encounter dialog) stops the trip even without `PauseTravel`. `PauseTravel` stops the window animation, `ResumeTravel` resets `lastTime` and restarts it at 62 ms (`catchUp` false: a late frame runs one update, like the exe's reset-when-1000-ms-late). Times are whole ms (floor).
+* **`skip` (fact, 3.6).** `PolylinePath` takes the path table's `skip` (both loaders read it, default false) and keeps an explicit list of surviving segments; a segment of length >= 750 is dropped from the total and from `at()` / `heading()`, so the wrap hop teleports.
 * **Gate.** `Choc1World::mapTrips` is raised once per window by `AnimateTravel`, lowered by the arrival step and by the window's destructor (the exe leaks it on a mid-trip teardown, unknown 7 below: engine choice).
 * **Second `AnimateTravel` on one window** replaces the legs and dots instead of appending (the game never does it).
 * **Music fade (inference).** Step 5 calls `Choc1Music::start("")` only while the track is `Playing`; the exe's `00404830` changes the same state, but whether it also drops the queue is unread. At arrival `BackgroundMusic()` queues the next track anyway.
@@ -362,6 +434,9 @@ Settled or decided while implementing:
 * **Verified headless** (`check_choc1_story.py` run 2): clicking the Merida icon's tag (SF to Merida, train, 1 week) gives `trip=active leg=1/1 vehicle=train`, `elapsed` about 1170 ms with `dots = elapsed / 200` at 1.2 s, no Rollover popup opens during the trip, the date moves one week (February 11 to 18, `A week passes.`), the fare (here $48) leaves the money, `Arrived in Merida.`, the run is on `ui/portview.lua` of Merida with `gTravelPrice == nil`; the train sound plays. The new user has rank 1, so a traveller encounter is possible (20 %): the test sets the `travel` building's `encounterOdds` to 0. The encounter path (PauseTravel / dialog / ResumeTravel) is only unit-tested (the pause freezes `elapsed`), not played through. Multi-leg trips, the airship and the sting file (`merida_sting.ogg`) are unit-tested through the command strings only, not run on the shipped Lua.
 
 ## Unknown
+
+* Whether the draw (`004167d0`) or the window clips the vehicle sprite at the map edge when it sits at x = 0 or x = 799 (no clip code was seen; a half-off-screen frame at each edge is the expected look, inference).
+* The `LinearPath` constructor's default for `skip` (read as false by inference; every shipped path sets it explicitly).
 
 * Whether the engine-facing `bsutil.random(a, b)` is inclusive (affects `Price()` jitter and encounter odds by one step); the native is not part of the map's reading.
 * The exact meaning of the leading `#` in the popup's first line (`"#" .. GetString(name)`).

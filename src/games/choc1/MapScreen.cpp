@@ -146,7 +146,7 @@ void MapScreen::animateTravel(lua_State* L, int index) {
       if (auto e = path->element(k)) pts.push_back({e->numberAt(1).value_or(0), e->numberAt(2).value_or(0)});
     // The leg's time (weeks, default 1) replaces the path's own time.
     const int ms = MapTrip::legDurationMs(leg->numberOr("time", 1.0));
-    legs.push_back({PolylinePath(ms, false, std::move(pts)), leg->stringOr("vehicle", "boat")});
+    legs.push_back({PolylinePath(ms, false, std::move(pts), path->boolean("skip").value_or(false)), leg->stringOr("vehicle", "boat")});
   }
   if (legs.empty()) return;
   const long long now = static_cast<long long>(manager().modalNow(*this));

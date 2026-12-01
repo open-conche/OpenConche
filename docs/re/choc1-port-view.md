@@ -128,10 +128,23 @@ Common fields: `time` (`+4`, default **1000** ms, integer) and `loop` (`+8`, def
 
 **LinearPath**:
 
-* Load: points are the array entries 1..n (each `{x,y}`, missing numbers 0). The first point only sets the current point. Each further
-  point appends a segment (previous point, new point, length = Euclidean distance) and adds the length to the total (`+0x24`), then becomes the
-  current point. `skip` (default false; the C1 data never sets it true except the generated airship route in `sim/travel.lua:275` with false):
-  when true, a segment of length >= 750 px is not added (a jump: the path teleports).
+* Load (`00419e20`): first the `skip` boolean is read (key string at `004e895c`, default = the object's current byte `+0x28`, which is false for a
+  freshly made path: inference for the constructor default) and stored, **before** any point is added. Then the points are the array entries
+  1..n (each `{x,y}`, missing numbers 0), each passed to the add-point routine `00419d00` (fact).
+* Add point (`00419d00`, fact): the object keeps a current point (`+0x0c`), a segment list (`+0x14`, 20-byte records: from x,y, to x,y, length) and a
+  total length (`+0x24`, float). Steps: if the segment list is still empty, the current point is first set to the new point (so the very first point
+  produces a zero-length segment, length 0, which is added and is harmless: evaluate steps over it). Then the **Euclidean** length
+  `L = sqrt(dx*dx + dy*dy)` of current -> new is computed (not |dx|). If `skip` is true and **`750.0f <= L`** (so `L >= 750`, an exact 750 is skipped;
+  the constant is a 32-bit float at `004e8958`) the segment is **dropped**: nothing is appended and nothing is added to the total. In every case
+  (added or dropped) the **current point then becomes the new point**, so the next segment starts at the far side of the jump. A `skip = false` path
+  never drops anything.
+  * Consequences (fact, from that logic): a dropped segment has no length, so it takes **no time**: the leg's `time` is spread over the remaining
+    segments only (constant speed over the visible length, faster than the full polyline would imply); the position jumps instantaneously from the
+    end of the segment before the gap to the start of the segment after it; there is no segment to interpolate across, and the heading is always that of
+    a real segment (never a direction across the gap). Only `L >= 750` is skipped, so on an 800 px wide map this means an edge-to-edge hop.
+  * The "C1 data never sets it true" claim in earlier notes was wrong: `skip` is set **true in the Lua code, not in the data files**, by
+    `LLeg:GetPath` (`sim/travel.lua:58`, a literal `true`) and by `LLeg:CreateReverseLeg` (`travel.lua:79`, literal `true`); only the generated airship
+    route (`travel.lua:275`) sets `false`. See `choc1-map.md` section 3.6 for the routes that actually contain a skipped segment.
 * Evaluate at elapsed `t` (ms, unsigned): if `loop`, `t = t % time`; then `t` is clamped to `time` (at or beyond `time` it returns "finished"
   and the position is the last point). Position = distance `t / time * totalLength` walked along the polyline from the first point: segments are
   consumed in order, subtracting their lengths, and the position is linear interpolation inside the segment where the remainder falls.
@@ -194,7 +207,7 @@ and reaches the building Rollovers whatever the sprite rects cover. The only thi
 
 (The nine wave entries are lines 57-65; scales/fps/animx/animy are listed in line order.) The data also lists
 `steamship_far`, `flag`, `test_jitter*` in `editable` (a dev list), but no entries exist for them. Other ports use `flip=false`, `xtile=800`
-the same way; no shipped file sets `flip=true`, `ytile`, `radius`, `center`, `startAngle` or `skip`.
+the same way; no shipped data file sets `flip=true`, `ytile`, `radius`, `center`, `startAngle` or `skip` (the travel code in `sim/travel.lua` does set `skip`, section 2.3).
 
 ### 2.6 Rule for the engine coder (`SimpleAnimation`)
 
@@ -244,4 +257,5 @@ The engine's `MapScreen` supplies these natives (`choc1-map.md`).
 * Whether the sprite draw call places by registration point or top-left in the exe (the engine already uses the registration point; visually plausible: boats
   are positioned by their waterline `animy`).
 * The initial value of the frame period `+0x4c` when `fps <= 0` (no shipped use).
+* `LinearPath` with `skip` when the last segment (or every segment) is dropped: whether the finished position (`t >= time`) is the current point `+0x0c` (the far side) or the last kept segment's end is not established; the engine uses the last kept segment's end (the first point while running when all are dropped). No shipped route does this.
 * `TMapScreen` internals and the travel animation (3).

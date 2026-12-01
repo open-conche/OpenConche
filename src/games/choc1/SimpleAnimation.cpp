@@ -12,49 +12,55 @@
 
 namespace choco::game::choc1 {
 
-PolylinePath::PolylinePath(int timeMs, bool loop, std::vector<Point> points)
-    : time_(timeMs > 0 ? timeMs : 1), loop_(loop), points_(std::move(points)) {
-  for (std::size_t i = 1; i < points_.size(); ++i) total_ += std::hypot(points_[i].x - points_[i - 1].x, points_[i].y - points_[i - 1].y);
+PolylinePath::PolylinePath(int timeMs, bool loop, std::vector<Point> points, bool skip)
+    : time_(timeMs > 0 ? timeMs : 1), loop_(loop), points_(std::move(points)), skip_(skip) {
+  for (std::size_t i = 1; i < points_.size(); ++i) {
+    const double len = std::hypot(points_[i].x - points_[i - 1].x, points_[i].y - points_[i - 1].y);
+    if (skip_ && 750.0f <= static_cast<float>(len)) continue;  // the far side starts the next segment
+    segs_.push_back({points_[i - 1], points_[i], len});
+    total_ += len;
+  }
 }
 
 PolylinePath::Point PolylinePath::at(long long elapsedMs) const {
   if (points_.empty()) return {};
   long long t = elapsedMs < 0 ? 0 : elapsedMs;
   if (loop_) t %= time_;
-  if (t >= time_) return points_.back();
+  // Every segment dropped: the exe's first point leaves one zero-length segment, so the position is the first point
+  // while t < time. At or past the end it is unestablished (docs/re/choc1-port-view.md Unknown); the last point is used.
+  // Likewise when only the last segment was dropped: the last kept segment's end, not necessarily the exe's choice.
+  const Point end = segs_.empty() ? points_.back() : segs_.back().b;
+  if (t >= time_) return end;
+  if (segs_.empty()) return points_.front();
   double left = static_cast<double>(t) / time_ * total_;
-  for (std::size_t i = 1; i < points_.size(); ++i) {
-    const Point &a = points_[i - 1], &b = points_[i];
-    const double len = std::hypot(b.x - a.x, b.y - a.y);
-    if (left <= len) {
-      const double f = len > 0 ? left / len : 0;
-      return {a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f};
+  for (const Segment& s : segs_) {
+    if (left <= s.len) {
+      const double f = s.len > 0 ? left / s.len : 0;
+      return {s.a.x + (s.b.x - s.a.x) * f, s.a.y + (s.b.y - s.a.y) * f};
     }
-    left -= len;
+    left -= s.len;
   }
-  return points_.back();
+  return end;
 }
 
 double PolylinePath::heading(long long elapsedMs) const {
-  if (points_.size() < 2) return 0;
+  if (segs_.empty()) return 0;
   long long t = elapsedMs < 0 ? 0 : elapsedMs;
   if (loop_) t %= time_;
-  std::size_t seg = points_.size() - 1;  // at or past the end: the last segment
+  std::size_t seg = segs_.size() - 1;  // at or past the end: the last segment
   if (t < time_) {
     double left = static_cast<double>(t) / time_ * total_;
-    for (std::size_t i = 1; i < points_.size(); ++i) {
-      const double len = std::hypot(points_[i].x - points_[i - 1].x, points_[i].y - points_[i - 1].y);
-      if (left < len) {
+    for (std::size_t i = 0; i < segs_.size(); ++i) {
+      if (left < segs_[i].len) {
         seg = i;
         break;
       }
-      left -= len;
+      left -= segs_[i].len;
     }
   }
-  const Point &a = points_[seg - 1], &b = points_[seg];
-  const double len = std::hypot(b.x - a.x, b.y - a.y);
-  if (len <= 0) return 0;
-  const double nx = (b.x - a.x) / len;
+  const Segment& s = segs_[seg];
+  if (s.len <= 0) return 0;
+  const double nx = (s.b.x - s.a.x) / s.len;
   const double angle = std::acos(std::clamp(nx, -1.0, 1.0));
   return nx > 0 ? -angle : angle;
 }
@@ -102,7 +108,8 @@ void SimpleAnimation::init(const ui::Style& style) {
     std::vector<PolylinePath::Point> pts;
     for (int i = 1; i <= p->size(); ++i)
       if (auto e = p->element(i)) pts.push_back({e->numberAt(1).value_or(0), e->numberAt(2).value_or(0)});
-    path_ = PolylinePath(static_cast<int>(p->number("time").value_or(1000)), p->boolean("loop").value_or(false), std::move(pts));
+    path_ = PolylinePath(static_cast<int>(p->number("time").value_or(1000)), p->boolean("loop").value_or(false), std::move(pts),
+                        p->boolean("skip").value_or(false));
     hasPath_ = true;
   }
   if (style.boolean("random").value_or(false))
