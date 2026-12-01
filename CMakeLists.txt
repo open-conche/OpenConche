@@ -230,6 +230,7 @@ set(CHOCO_ENGINE_SOURCES
   src/app/App.cpp
   src/app/Args.cpp
   src/app/Finder.cpp
+  src/app/FrameMeter.cpp
   src/app/ScriptDriver.cpp
   src/assets/AssetFS.cpp
   src/assets/AssetSource.cpp

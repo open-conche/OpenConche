@@ -28,6 +28,7 @@ struct WindowConfig {
   double scale = 1;  // 1 = 800x600; fractions such as 1.5 are fine
   bool fullscreen = false;
   bool headless = false;
+  bool vsync = true;  // false: present without waiting for the display (--no-vsync, for measuring)
   // Headless only: the emulated desktop. Fullscreen resizes the dummy-driver window to this size.
   int displayWidth = 2560;
   int displayHeight = 1440;

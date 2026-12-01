@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "gfx/ClipStack.h"
 #include "gfx/Renderer.h"
 #include "gfx/TextureCache.h"
@@ -36,13 +38,23 @@ class SdlRenderer : public gfx::Renderer, public gfx::TextureUploader {
   // going through this class, must call flush() first or its output lands out of order. Window does so itself.
   void flush();
 
+  // What the frame sent to SDL so far: each batch and each fill is one SDL draw call; quads counts triangle pairs.
+  // A batch is counted when it starts, so a snapshot taken mid-frame includes the batch still queued.
+  struct Stats {
+    int batches = 0, fills = 0, clips = 0, quads = 0, uploads = 0;
+  };
+  Stats takeStats();  // returns the counts since the last call and resets them
+
   void* upload(const std::uint8_t* rgba, int w, int h) override;
   void release(void* handle) override;
   bool update(void* handle, int x, int y, int w, int h, const std::uint8_t* rgba, int stride) override;
 
  private:
   struct Impl;
-  void applyClip();
+  std::optional<gfx::RectI> wantedClip() const;  // the stack's clip; nullopt = none
+  void setSdlClip(const std::optional<gfx::RectI>& clip);
+  void syncClip();
+  void needClip(float x0, float y0, float x1, float y1);
   std::unique_ptr<Impl> impl_;
   gfx::ClipStack clips_;
 };

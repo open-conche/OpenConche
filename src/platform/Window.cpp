@@ -164,7 +164,7 @@ Window::Window(Platform& platform, const WindowConfig& config)
   SDL_SetRenderLogicalPresentation(impl_->renderer, kLogicalWidth, kLogicalHeight, SDL_LOGICAL_PRESENTATION_LETTERBOX);
   windowedW_ = scaledWindowSize(kLogicalWidth, scale_);
   windowedH_ = scaledWindowSize(kLogicalHeight, scale_);
-  if (!headless_) SDL_SetRenderVSync(impl_->renderer, 1);
+  if (!headless_) SDL_SetRenderVSync(impl_->renderer, config.vsync ? 1 : 0);
   else if (config.fullscreen) applyFullscreen(true);
   reportedFullscreen_ = isFullscreen();  // what SDL accepted, not what was asked
   outputSize(reportedW_, reportedH_);  // the size at startup is not news

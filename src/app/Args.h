@@ -18,6 +18,8 @@ struct Options {
   double scale = 1;
   bool fullscreen = false;
   bool headless = false;
+  bool vsync = true;  // --no-vsync: present without waiting for the display, to measure the frame rate the engine can reach
+  bool fps = false;  // --fps: start with the frame-rate overlay shown (Ctrl/Cmd+Shift+F toggles it)
   std::vector<std::pair<std::string, std::string>> configOverrides;  // --config key=value, over settings.xml
   bool dumpWindows = false;  // print the window tree with rects at exit
   bool testScene = false;  // draw the textured/blended/clipped test scene as well

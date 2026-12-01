@@ -178,6 +178,8 @@ ParseResult parseArgs(const std::vector<std::string>& args) {
       o.displayHeight = static_cast<int>(h);
     } else if (a == "--fullscreen") o.fullscreen = true;
     else if (a == "--headless") o.headless = true;
+    else if (a == "--fps") o.fps = true;
+    else if (a == "--no-vsync") o.vsync = false;
     else if (a == "--finder") o.finder = true;
     else if (a == "--add-game") { if (!value(o.addGame)) return r; }
     else if (a == "--pick-game") {
@@ -281,6 +283,8 @@ std::string usageText() {
          "  --scale <1..8>             initial window size 800x600 times the scale, e.g. 1, 1.5 or 2 (falls back to the next\n                             whole number down if it does not fit); the window\n"
          "                             is resizable and the picture is letterboxed to whatever size it gets\n"
          "  --fullscreen               borderless desktop fullscreen, 4:3 letterboxed (Alt+Enter, F11 or the OS control toggle it)\n"
+         "  --fps                      show the frame-rate overlay (Ctrl+Shift+F, Cmd+Shift+F on a Mac, toggles it)\n"
+         "  --no-vsync                 do not wait for the display between frames: with --fps, the frame rate the engine can reach\n"
          "  --headless                 no display: dummy video driver, software renderer, simulated 60 Hz clock\n"
          "  --test-scene               also draw the textured, blended and clipped test scene (needs image/checker, quads, white)\n"
          "  --test-text                also draw the font test scene (needs fonts/choco3.mvec and fonts/fertigo.mvec)\n"

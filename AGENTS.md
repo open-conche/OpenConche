@@ -232,6 +232,21 @@ If the game stops responding (a frozen map, a dialog that never closes), run it 
 - If the log file cannot be opened the game still starts, prints the reason to stderr and shows a message box.
 - Scripted runs use the `diag` command for the same report (`--headless --userdir scratch --script s.txt --log out.log`).
 
+A slow-frame report: **Ctrl+Shift+F** (Cmd+Shift+F on a Mac), or `--fps` at launch, shows the frame-rate overlay in the
+top-left corner: frames per second, frame time (average and worst), the CPU time of the draw and of the present (which
+includes the wait for vsync), and what each frame sends to SDL: draw calls (batches of same-texture quads plus fills),
+clip changes, quads and texture uploads. While it is shown, the same numbers go to the log once a second as an `[fps]`
+line, with the Lua heap and the size at which Lua 5.0 next collects garbage (a collection stops everything). A frame
+whose own work, the present's wait left out, takes longer than the usual frame time logs a `[slow]` line: the time of
+each phase (meter, input, animate, script, audio, prepare, draw, present) and the Lua heap, naming the phase a
+collection ran in. The frame time's maximum and the present's wait are measured on the CPU: under vsync the wait for the
+next frame buffer alternates between short and long while the display still gets a frame every refresh, so a 16 ms
+maximum at 120 Hz is not by itself a dropped frame. `work` in the `[fps]` line is everything but the present and the
+background sleep: 1000 / work is the frame rate the engine itself could reach. `--no-vsync` presents without waiting for
+the display; on macOS a window still gets only as many frame buffers as the compositor hands back (about 300 a second on
+a 120 Hz display), so the frame rate stops there while the work stays the real measure. With `--log`, send the `[fps]`
+and `[slow]` lines from the scene that runs slowly.
+
 What to send: after the hang, press F10 once or twice, close the game, and send `openconche.log` (plus a note of what you
 clicked last). If the window does not respond at all, F10 will not either; the `[+...ms]` lines up to the hang, and the
 `[travel]` lines in particular, are still in the file.

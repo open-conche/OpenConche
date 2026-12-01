@@ -3,10 +3,13 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <set>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "gfx/Quad.h"
@@ -30,6 +33,13 @@ struct SdlRenderer::Impl {
   SDL_BlendMode batchMode = SDL_BLENDMODE_INVALID;
   std::vector<SDL_Vertex> batchVerts;
   std::vector<int> batchIdx;
+  // The clip SDL has (logical units; nullopt = none), and whether that is known. pushClip/popClip only change clips_;
+  // SDL is told when a draw needs a different clip (see needClip), so windows that draw nothing, or draw well inside
+  // their rect, neither cost an SDL call nor end a batch.
+  std::optional<gfx::RectI> sdlClip;
+  bool sdlClipKnown = false;
+  gfx::PointF scale{1, 1};  // SDL's logical-to-output scale, read at every external flush (each frame begins with one)
+  Stats stats;
 };
 
 namespace {
@@ -64,6 +74,19 @@ void setTextureBlend(SDL_Texture* t, SDL_BlendMode mode) {
 
 SDL_FColor toSdl(gfx::ColorF c) { return SDL_FColor{c.r, c.g, c.b, c.a}; }
 
+// The shape's logical bounds lie inside the output pixels SDL keeps for `clip` (none = unlimited), so clipping it there
+// changes nothing. SDL turns a logical clip into pixels as floor(x * scale) and ceil(w * scale) (UpdatePixelClipRect in
+// SDL_render.c), which can cut up to a pixel off the right or bottom edge at a fractional scale; this repeats that float
+// arithmetic with the same scale, so the answer is exact.
+bool inside(const std::optional<gfx::RectI>& clip, gfx::PointF scale, float x0, float y0, float x1, float y1) {
+  if (!clip) return true;
+  const float left = std::floor(static_cast<float>(clip->x) * scale.x);
+  const float top = std::floor(static_cast<float>(clip->y) * scale.y);
+  const float right = left + std::ceil(static_cast<float>(clip->w) * scale.x);
+  const float bottom = top + std::ceil(static_cast<float>(clip->h) * scale.y);
+  return x0 * scale.x >= left && y0 * scale.y >= top && x1 * scale.x <= right && y1 * scale.y <= bottom;
+}
+
 SDL_Vertex makeVertex(float x, float y, gfx::ColorF c, float u, float v) {
   SDL_Vertex out;
   out.position = SDL_FPoint{x, y};
@@ -89,13 +112,19 @@ SdlRenderer::SdlRenderer(Window& window) : impl_(std::make_unique<Impl>()) {
   const char* name = SDL_GetRendererName(impl_->renderer);
   if (name && SDL_strcmp(name, "software") == 0) impl_->access = SDL_TEXTUREACCESS_STREAMING;
   impl_->window = &window;
-  window.setFlushHook([this] { flush(); });
+  // Direct Window drawing (the finder, the test scene) must see the clip the stack asks for, not one left over from a
+  // lazily skipped change.
+  window.setFlushHook([this] {
+    flush();
+    syncClip();
+  });
   deviceReset();
 }
 
 void SdlRenderer::deviceReset() {
   flush();
   impl_->blend.clear();  // the old handles are dead; their addresses may be reused
+  impl_->sdlClipKnown = false;
   // After a device reset the old handle is dead but must still be destroyed.
   release(impl_->white);
   static constexpr std::uint8_t kWhite[4] = {255, 255, 255, 255};
@@ -128,26 +157,49 @@ void SdlRenderer::flush() {
   d.batchIdx.clear();
 }
 
-void SdlRenderer::applyClip() {
+SdlRenderer::Stats SdlRenderer::takeStats() { return std::exchange(impl_->stats, Stats{}); }
+
+std::optional<gfx::RectI> SdlRenderer::wantedClip() const {
+  if (!clips_.active()) return std::nullopt;
+  return clips_.current();
+}
+
+void SdlRenderer::setSdlClip(const std::optional<gfx::RectI>& c) {
+  Impl& d = *impl_;
   flush();
-  if (!clips_.active()) {
-    SDL_SetRenderClipRect(impl_->renderer, nullptr);
-    return;
+  ++d.stats.clips;
+  if (c) {
+    const SDL_Rect r{c->x, c->y, c->w, c->h};
+    SDL_SetRenderClipRect(d.renderer, &r);
+  } else {
+    SDL_SetRenderClipRect(d.renderer, nullptr);
   }
-  gfx::RectI c = clips_.current();
-  SDL_Rect r{c.x, c.y, c.w, c.h};
-  SDL_SetRenderClipRect(impl_->renderer, &r);
+  d.sdlClip = c;
+  d.sdlClipKnown = true;
 }
 
-void SdlRenderer::pushClip(gfx::RectI logical) {
-  clips_.push(logical);
-  applyClip();
+void SdlRenderer::syncClip() {
+  impl_->scale = outputScaleXY();  // the window may have been resized since the last frame
+  const auto want = wantedClip();
+  if (!impl_->sdlClipKnown || impl_->sdlClip != want) setSdlClip(want);
 }
 
-void SdlRenderer::popClip() {
-  clips_.pop();
-  applyClip();
+// Before drawing something with these logical bounds: keep SDL's clip when it cuts the shape exactly as the wanted clip
+// would (the same rectangle, or the shape lies inside both), otherwise switch, which ends the batch. A shape inside the
+// wanted clip needs none, so the switch is to no clip at all: the shapes after it that sit inside their windows (nearly
+// all of them) then keep it, and only a shape its window really cuts sets a clip.
+void SdlRenderer::needClip(float x0, float y0, float x1, float y1) {
+  Impl& d = *impl_;
+  const auto want = wantedClip();
+  if (d.sdlClipKnown && d.sdlClip == want) return;
+  const bool fits = inside(want, d.scale, x0, y0, x1, y1);
+  if (d.sdlClipKnown && fits && inside(d.sdlClip, d.scale, x0, y0, x1, y1)) return;
+  setSdlClip(fits ? std::nullopt : want);
 }
+
+void SdlRenderer::pushClip(gfx::RectI logical) { clips_.push(logical); }
+
+void SdlRenderer::popClip() { clips_.pop(); }
 
 float SdlRenderer::outputScale() const {
   SDL_FRect r{};
@@ -178,11 +230,21 @@ void SdlRenderer::drawGeometry(const gfx::Texture* tex, std::span<const gfx::Ver
   // triangles). UVs vary with position because the software blitter mishandles triangles with degenerate UVs.
   SDL_Texture* st = static_cast<SDL_Texture*>(tex ? tex->handle() : d.white);
   if (!st) return;
+  float x0 = vertices[0].pos.x, y0 = vertices[0].pos.y, x1 = x0, y1 = y0;
+  for (const auto& v : vertices) {
+    x0 = std::min(x0, v.pos.x);
+    y0 = std::min(y0, v.pos.y);
+    x1 = std::max(x1, v.pos.x);
+    y1 = std::max(y1, v.pos.y);
+  }
+  needClip(x0, y0, x1, y1);
   if (st != d.batchTex || mode != d.batchMode || d.batchVerts.size() + vertices.size() > kMaxBatchVertices) {
     flush();
     d.batchTex = st;
     d.batchMode = mode;
+    ++d.stats.batches;
   }
+  d.stats.quads += static_cast<int>(indices.size() / 6);
   const int base = static_cast<int>(d.batchVerts.size());
   for (const auto& v : vertices) {
     SDL_Vertex out = makeVertex(v.pos.x, v.pos.y, v.color, v.uv.x, v.uv.y);
@@ -196,7 +258,9 @@ void SdlRenderer::drawGeometry(const gfx::Texture* tex, std::span<const gfx::Ver
 // software renderer, and it keeps edges exactly on pixel boundaries.
 void SdlRenderer::fillRect(gfx::RectF r, gfx::ColorF c, gfx::Blend blend) {
   if (clips_.blocksAll()) return;
+  needClip(r.x, r.y, r.x + r.w, r.y + r.h);
   flush();
+  ++impl_->stats.fills;
   setDrawBlend(impl_->renderer, blendMode(blend, impl_->subtract));
   SDL_SetRenderDrawColorFloat(impl_->renderer, c.r, c.g, c.b, c.a);
   SDL_FRect f{r.x, r.y, r.w, r.h};
@@ -219,6 +283,7 @@ std::unique_ptr<gfx::RenderTarget> SdlRenderer::createTarget(int, int) {
 void SdlRenderer::setTarget(gfx::RenderTarget*) { diag::err("[gfx] setTarget: not implemented\n"); }
 
 void* SdlRenderer::upload(const std::uint8_t* rgba, int w, int h) {
+  ++impl_->stats.uploads;
   SDL_Texture* t = SDL_CreateTexture(impl_->renderer, SDL_PIXELFORMAT_RGBA32, impl_->access, w, h);
   if (!t) {
     diag::err("[gfx] SDL_CreateTexture failed: %s\n", SDL_GetError());
@@ -237,6 +302,7 @@ void* SdlRenderer::upload(const std::uint8_t* rgba, int w, int h) {
 
 bool SdlRenderer::update(void* handle, int x, int y, int w, int h, const std::uint8_t* rgba, int stride) {
   if (!handle) return false;
+  ++impl_->stats.uploads;
   const SDL_Rect r{x, y, w, h};
   if (SDL_UpdateTexture(static_cast<SDL_Texture*>(handle), &r, rgba, stride)) return true;
   diag::err("[gfx] SDL_UpdateTexture (rect) failed: %s\n", SDL_GetError());

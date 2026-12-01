@@ -17,6 +17,7 @@
 
 #include "app/Diagnostics.h"
 #include "app/Finder.h"
+#include "app/FrameMeter.h"
 #include "app/ScriptDriver.h"
 #include "assets/AssetFS.h"
 #include "assets/Content.h"
@@ -53,6 +54,7 @@ constexpr const char *kDiagnosticsKey =
 constexpr const char *kSwitchKey =
     "G"; // SDL names letter keys in capitals; with Ctrl/Cmd+Shift: the game switcher (the shifted games read no
          // such chord; the platform's injectKey names are case-insensitive, the EVENT's key is what SDL returns)
+constexpr const char *kFpsKey = "F"; // with Ctrl/Cmd+Shift: the frame-rate overlay (no game reads the chord)
 constexpr double kHeadlessFrameMs = 1000.0 / 60.0;
 // The game switcher (the badge, the chord, the finder's dialogs) is a desktop feature: the web page is one game,
 // chosen on the site's index page (packaging/web/index.html), and it has no folder dialog or games list.
@@ -299,6 +301,7 @@ struct Session {
   // headless, so no baseline screenshot can see it.
   gfx::text::FontCache badgeFonts; // no AssetFS: the built-in font only
   std::optional<gfx::text::TextLayout> badgeText;
+  FrameMeter meter; // the frame-rate overlay (windowed runs only)
   bool foreground = true;
   int backgroundDelayMs = 0; // the original's idle sleep: 10, 20, ... 1000 ms
                              // per loop while backgrounded
@@ -488,6 +491,7 @@ int Session::setup() {
   cfg.scale = o.scale;
   cfg.fullscreen = o.fullscreen;
   cfg.headless = o.headless;
+  cfg.vsync = o.vsync;
   cfg.displayWidth = o.displayWidth;
   cfg.displayHeight = o.displayHeight;
   cfg.title = windowTitleFor(*gameModule, assetFs.get());
@@ -541,6 +545,7 @@ int Session::setup() {
   } else if (assetFs) {
     diag::out("[script] seed %u\n", seed);
     luaState = std::make_unique<script::LuaState>();
+    meter.setLua(luaState->L());
     windowManager = std::make_unique<ui::WindowManager>();
     const script::WindowQuirks &quirks = gameModule->profile().quirks;
     windowManager->setLegacyFallThroughPoint(
@@ -729,6 +734,8 @@ int Session::setup() {
   // Script time starts at 0 here, after boot, in both modes (boot ran at clock
   // 0, so the first tick does not jump).
   startTicks = SDL_GetTicks();
+  if (o.fps && !o.headless)
+    meter.toggle();
   if (!o.headless && kSwitcherAvailable) {
     using namespace gfx::text;
     TextStyle ts;
@@ -871,6 +878,8 @@ void Session::step() {
                      ? static_cast<double>(frame) * kHeadlessFrameMs
                      : static_cast<double>(SDL_GetTicks() - startTicks);
   lastNowMs = nowMs;
+  meter.frameStart(SDL_GetTicksNS());
+  meter.mark(FrameMeter::kMeter, SDL_GetTicksNS());
   // The badge is a welcome strip: gone (and inert) in any frame after kBadgeVisibleMs of the run. Headless
   // never draws it; its hit test stays active regardless of script time on purpose (check_switcher drives the
   // switcher chain through it), while windowed the badge is only clickable while it is on screen.
@@ -963,6 +972,10 @@ void Session::step() {
         if (!e.repeat && kSwitcherAvailable) openSwitcher();
         break;
       }
+      if (e.key == kFpsKey && (e.ctrl || e.gui) && e.shift) {
+        if (!e.repeat && !o.headless) meter.toggle();
+        break;
+      }
       if (e.key == kDiagnosticsKey) { // never reaches the game: F10 is unused
                                       // by the Reforged UI
         if (!e.repeat)
@@ -1035,6 +1048,7 @@ void Session::step() {
     }
   }
   std::fflush(stdout);
+  meter.mark(FrameMeter::kInput, SDL_GetTicksNS());
 
   if (windowManager) {
     windowManager->tickTransitions(
@@ -1043,6 +1057,7 @@ void Session::step() {
     windowManager->tickWindowAnimations(nowMs);
     pumpWindows();
   }
+  meter.mark(FrameMeter::kAnimate, SDL_GetTicksNS());
   if (host) {
     host->tick(nowMs);
     if (host->mainReturned() &&
@@ -1052,11 +1067,13 @@ void Session::step() {
     }
     pumpWindows();
   }
+  meter.mark(FrameMeter::kScript, SDL_GetTicksNS());
   if (audioSvc) {
     audioSvc->update(nowMs);
     if (scriptCtx && scriptCtx->gameState)
       scriptCtx->gameState->afterAudio(*audioSvc);
   }
+  meter.mark(FrameMeter::kAudio, SDL_GetTicksNS());
   if (driver && driver->quitRequested())
     running = false;
 
@@ -1075,6 +1092,8 @@ void Session::step() {
       window->setTextInput(false);
   }
 
+  meter.mark(FrameMeter::kPrepare, SDL_GetTicksNS());
+  meter.drawBegin(SDL_GetTicksNS());
   window->beginFrame();
   // A new output scale (the window was resized) makes every cached glyph the wrong size; nothing is batched yet.
   if (textSystem)
@@ -1094,6 +1113,8 @@ void Session::step() {
     for (auto &[layout, at] : textScene.layouts)
       layout.draw(*renderer, at);
   }
+  meter.drawEnd(SDL_GetTicksNS(), *renderer);
+  meter.draw(*renderer);
   window->endFrame();
 
   if (driver && driver->pendingScreenshot()) {
@@ -1118,7 +1139,11 @@ void Session::step() {
       !takeScreenshot(*window, o.screenshotPath, false)) {
     exitCode = 1;
   }
+  meter.mark(FrameMeter::kDraw, SDL_GetTicksNS());
+  meter.presentBegin(SDL_GetTicksNS());
   window->present();
+  meter.presentEnd(SDL_GetTicksNS());
+  meter.mark(FrameMeter::kPresent, SDL_GetTicksNS());
   // A backgrounded window keeps ticking but sleeps longer each loop; only
   // --headless runs (including scripted ones) are exempt from the throttle.
   if (!o.headless && !foreground) {
