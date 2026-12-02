@@ -112,6 +112,36 @@ TEST_CASE("slots: onpayout arrives after exactly payout*0.5+1 seconds of 50 ms t
   }
 }
 
+TEST_CASE("slots: dollars left when onpayout runs fall on and expire, also through a losing spin") {
+  for (bool spinAgain : {false, true}) {
+    SlotFixture fx;  // a jackpot's phase outlasts its dollars; the smaller wins leave some
+    REQUIRE(fx.run("gPayout = 2.5; Pull()") == 0);
+    fx.fix(20, 100);
+    for (int k = 0; k < 300 && fx.getString("gOrder") != "sp"; ++k) fx.tick();
+    REQUIRE(fx.getString("gOrder") == "sp");
+    const auto& left = fx.machine->sparkle().particles().active();
+    REQUIRE(!left.empty());
+    if (spinAgain) {
+      REQUIRE(fx.run("gPayout = 0; Pull()") == 0);
+      fx.fix(20, 100);  // the wheels run for 40 ticks
+    }
+    const float y = left.back().y, age = left.back().ageMs;
+    fx.tick();
+    REQUIRE(!left.empty());
+    CHECK(left.back().y > y);
+    CHECK(left.back().ageMs == doctest::Approx(age + 50));  // one step per tick
+    const size_t count = left.size();
+    for (int k = 0; k < 25; ++k) {
+      fx.tick();
+      CHECK(left.size() <= count);  // nothing new is made
+    }
+    CHECK(left.empty());
+    CHECK(fx.machine->spinning() == spinAgain);
+    for (int k = 0; k < 40; ++k) fx.tick();
+    CHECK(fx.getString("gOrder") == (spinAgain ? "spsp" : "sp"));  // the callbacks ran once per spin
+  }
+}
+
 TEST_CASE("slots: a loss runs onpayout in the same tick as onstopped") {
   SlotFixture fx;
   REQUIRE(fx.run("gPayout = 0; Pull()") == 0);

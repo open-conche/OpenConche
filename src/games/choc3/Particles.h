@@ -167,6 +167,9 @@ class SlotSparkle {
   // One 50 ms tick: the script's Update(0.05) then ProcessParticles(50). Returns true when gSparkleTime <= 0 (the phase
   // is over).
   bool tick();
+  // One 50 ms tick outside the phase: no spawning, the remaining particles only fall on and expire.
+  void drain() { ps_.process(kTickMs); }
+  bool empty() const { return ps_.active().empty(); }
   double sparkleTime() const { return time_; }
   const ParticleSystem& particles() const { return ps_; }
   void draw(gfx::Renderer& r, const gfx::Texture* tex, gfx::PointF windowOrigin, float alpha) const {

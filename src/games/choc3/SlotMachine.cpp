@@ -122,7 +122,7 @@ void SlotMachine::tickWheel(int i) {
 }
 
 bool SlotMachine::onAnimate() {
-  if (allStopped_ && payoutDone_) return false;
+  if (allStopped_ && payoutDone_ && sparkle_.empty()) return false;
   script::ScriptContext& ctx = ctx_;
   // A reference of its own for onpayout: onstopped may destroy the window, and `this` is not touched after that.
   std::optional<script::LuaRef> payoutFn;
@@ -153,9 +153,13 @@ bool SlotMachine::onAnimate() {
       }
     }
   }
+  // The sparkle is ticked once: the payout phase runs it until gSparkleTime <= 0; at any other time the dollars left over from
+  // an earlier win fall on and expire (see SlotMachine.h).
+  bool phaseOver = true;
+  if (allStopped_ && !payoutDone_ && payout_ > 0) phaseOver = sparkle_.tick();
+  else sparkle_.drain();
   if (allStopped_ && !payoutDone_) {
-    // A payout of 0 or less is finished at once; otherwise tick the particles until gSparkleTime <= 0.
-    if (payout_ <= 0 || sparkle_.tick()) {
+    if (phaseOver) {  // a payout of 0 or less is finished at once
       payoutDone_ = true;
       if (payoutFn) {
         sound(ctx, "Stop_win_money");
@@ -163,7 +167,7 @@ bool SlotMachine::onAnimate() {
       }
     }
   }
-  return !(allStopped_ && payoutDone_);
+  return !(allStopped_ && payoutDone_ && sparkle_.empty());
 }
 
 const gfx::Texture* SlotMachine::symbolTexture(const std::string& name) const {

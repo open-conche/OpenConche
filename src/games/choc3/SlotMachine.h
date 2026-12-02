@@ -33,7 +33,8 @@ struct SlotWheel {
 // random stream); each 50 ms animation tick scrolls them. On the tick the last wheel stops, `Stop_machine_spin` is sent and
 // `onstopped` runs (the Lua pays Floor(bet * payout + 0.9) and shows the result). A payout above 0 then runs the dollar
 // sparkle (docs/re/particles.md 4) in 50 ms ticks until gSparkleTime is used up, and only then does `onpayout` run; no payout
-// runs it in the same tick as `onstopped`. Both are read as functions from the style and run with a protected call through
+// runs it in the same tick as `onstopped`. Intended deviation: the original stops ticking the sparkle there, which leaves
+// the last dollars hanging in the air; here they go on falling until they expire, also during the next spin. Both are read as functions from the style and run with a protected call through
 // the script sink. The Lua draws the mask bitmap over the wheels, so the window does no clipping of its own.
 class SlotMachine : public ui::Window {
  public:
