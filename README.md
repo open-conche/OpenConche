@@ -135,6 +135,10 @@ accented letters, so you can play as "Zoë". Dead keys and input method
 composition work, natively and in the web build. Where a game font has no glyph
 for a letter, the plain letter is drawn instead.
 
+<p align="center">
+  <img src="docs/screenshots/accented-names.png" width="49%" alt="Accented player names in the player list of Chocolatier 3">
+</p>
+
 ---
 
 ## Questions
