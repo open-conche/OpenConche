@@ -119,7 +119,9 @@ the ledger messages and inventory in Chocolatier 1 and 2, and the quest log in
 Chocolatier 3 and Reforged, and over a quantity field or the buy/sell number pad
 it adjusts the amount. In Chocolatier 1 the trade screen's OK button also
 commits pending quantities, and in Chocolatier 2 the money counts up in small
-quick steps instead of a few large ones. Untick the box to get the original behaviour. The
+quick steps instead of a few large ones. In all three Chocolatier games and Reforged,
+item icons that also come in a larger version are drawn from it when the window is
+scaled up or on a high-resolution display, so they look sharper. Untick the box to get the original behaviour. The
 game scripts themselves are untouched; the enhancements are small overlays the
 engine loads on top. See [docs/design/enhancements.md](docs/design/enhancements.md).
 
