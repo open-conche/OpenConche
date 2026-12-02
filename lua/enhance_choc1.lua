@@ -4,6 +4,10 @@
 -- Assigns Enhance.onWheel / Enhance.beforeCommand and locals only; it never replaces or wraps a game function. The one game
 -- global it writes is the ledger's scroll position, gCurrentLedgerTop, which the game's own arrows also just add to or subtract from.
 
+-- Item pictures: the texture cache may draw the sharper "<name>_big" file of a picture in this folder when the window is
+-- scaled up (docs/design/hires-items.md). Read by the engine after this file ran cleanly.
+Enhance.hiresFolder = "item"
+
 local MAX_QUANTITY = 9999
 
 -- Read by the native SimpleAnimation when it is built: port animations keep running under a dialog.

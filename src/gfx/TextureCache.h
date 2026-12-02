@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -60,7 +61,15 @@ class TextureCache {
   // for later calls. Null when the texture is not in this cache or cannot be decoded.
   const AlphaMask* alphaOf(const Texture& tex) const;
 
-  // Drops entries nobody else holds.
+  // Hi-res item pictures (docs/design/hires-items.md). With a folder set ("items", case-insensitive, no trailing slash needed)
+  // a PNG that lies directly in it and has a "<name>_big.png" of the same picture at a whole ratio of 2 or 4 gets that file
+  // (and a 2x step for a 4x file) as detail levels, see Texture::details() and pickDetail(). Empty (the default) is off: no
+  // lookup, no extra decode. Affects textures loaded afterwards; set it before the first load. The big file is an ordinary
+  // cache entry, so load("items/x_big") returns the very texture that serves as the level.
+  void setDetailFolder(std::string folder);
+  const std::string& detailFolder() const { return detailFolder_; }
+
+  // Drops entries nobody else holds, also the detail levels of the ones it drops.
   void trim();
   // Re-creates every cached texture from its file after a device reset. The Texture objects stay the same.
   void reuploadAll();
@@ -80,7 +89,12 @@ class TextureCache {
   bool loadPixels(const std::string& path, const std::string& maskPath, ImageData& img) const;
   // The mask to merge for an image at `path`: the explicit one resolved, else the JPG sibling; empty if none.
   std::string findMask(const std::string& path, std::string_view explicitMask) const;
+  // Gives `base` (just loaded from `img`, at `path`) its detail levels when the rules of setDetailFolder() allow.
+  void attachDetails(Texture& base, const ImageData& img);
   std::map<std::string, std::shared_ptr<Texture>> entries_;
+  std::string detailFolder_;            // lowercased, '/' separators, no trailing slash; empty = off
+  std::set<std::string> detailInternal_;  // entry keys made for a level that no script has asked for yet
+  std::set<std::string> detailRefused_;   // big files that were judged once (different picture, undecodable): never again
   mutable std::map<std::string, std::unique_ptr<AlphaMask>> alphas_;  // by path and mask; an entry may be null (undecodable)
   std::map<std::string, ImageData> memory_;  // pixels of the makeFromPixels textures, by key
 };

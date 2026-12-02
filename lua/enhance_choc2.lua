@@ -3,6 +3,10 @@
 -- The enhancement overlay for Chocolatier 2 (docs/design/enhancements.md section 5).
 -- Assigns Enhance.onWheel / Enhance.beforeCommand, Enhance.smoothMoney and locals only; never a game global.
 
+-- Item pictures: the texture cache may draw the sharper "<name>_big" file of a picture in this folder when the window is
+-- scaled up (docs/design/hires-items.md). Read by the engine after this file ran cleanly.
+Enhance.hiresFolder = "item"
+
 -- The ledger's money counts in 20 steps of 50 ms (as Chocolatier 3's) where the original takes 7 steps of 100 ms.
 Enhance.smoothMoney = true
 

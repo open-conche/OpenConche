@@ -536,3 +536,96 @@ TEST_CASE("enhance: a replacement resumed into Main may open a modal") {
   CHECK(e.wm.topModal()->id() != before);
   CHECK(e.host.state() == script::ScriptHost::CoState::WaitingMessage);
 }
+
+namespace {
+
+// A harness with its own texture cache, for the item-picture switch (docs/design/hires-items.md section 5).
+struct HiresEnv : test::ScriptEnv {
+  HiresEnv() : ScriptEnv(std::string(CHOCO_TEST_ASSETS) + "/ui/modal"), btnFs(std::string(CHOCO_TEST_ASSETS) + "/button", ""), cache(btnFs, nullptr) {
+    wm.setTextures(&cache);
+  }
+  void load(std::string_view gameCode) { script::loadOverlay(ctx, "choc3", script::embeddedEnhanceShared(), gameCode); }
+  assets::AssetFS btnFs;
+  gfx::TextureCache cache;
+};
+
+}  // namespace
+
+TEST_CASE("enhance: Enhance.hiresFolder reaches the texture cache only from a clean overlay") {
+  SUBCASE("every embedded overlay names its folder") {
+    for (const char* id : {"choc1", "choc2", "choc3"}) {
+      CAPTURE(id);
+      HiresEnv e;
+      script::loadOverlay(e.ctx, id, script::embeddedEnhanceShared(), script::embeddedEnhanceFor(id));
+      CHECK(e.cache.detailFolder() == (std::string(id) == "choc3" ? "items" : "item"));
+    }
+  }
+  SUBCASE("through the host: off leaves it empty, on sets it") {
+    Env off(false);
+    CHECK(off.cache.detailFolder().empty());
+    Env on(true);
+    CHECK(on.cache.detailFolder() == "items");
+  }
+  SUBCASE("a string is applied") {
+    HiresEnv e;
+    e.load("Enhance.hiresFolder = 'pics'");
+    CHECK(e.cache.detailFolder() == "pics");
+  }
+  SUBCASE("missing leaves it empty") {
+    HiresEnv e;
+    e.load("local x = 1");
+    CHECK(e.cache.detailFolder().empty());
+    CHECK_FALSE(e.log.contains("hiresFolder"));
+  }
+  SUBCASE("a wrong type is ignored and logged") {
+    for (const char* v : {"true", "42", "{}", "function() end"}) {
+      CAPTURE(v);
+      HiresEnv e;
+      e.load(std::string("Enhance.hiresFolder = ") + v);
+      CHECK(e.cache.detailFolder().empty());
+      CHECK(e.log.contains("[enhancements] Enhance.hiresFolder is not a string; ignored"));
+      CHECK(e.log.contains("[enhancements] on (choc3)"));
+    }
+  }
+  SUBCASE("a broken overlay leaves it empty, even after the flag was assigned") {
+    for (const char* code : {"Enhance.hiresFolder = 'items'\nerror('boom')", "Enhance.hiresFolder = 'items'\nthis is not lua ("}) {
+      HiresEnv e;
+      e.load(code);
+      CHECK(e.cache.detailFolder().empty());
+      CHECK(e.log.contains("[enhancements] off"));
+    }
+    HiresEnv e;
+    script::loadOverlay(e.ctx, "choc3", "Enhance = {} Enhance.hiresFolder = 'items' error('shared boom')", "Enhance.hiresFolder = 'items'");
+    CHECK(e.cache.detailFolder().empty());
+  }
+  SUBCASE("a failure clears a folder set earlier") {
+    HiresEnv e;
+    e.cache.setDetailFolder("items");
+    e.load("error('boom')");
+    CHECK(e.cache.detailFolder().empty());
+  }
+  SUBCASE("shutdown clears it") {
+    HiresEnv e;
+    e.load("Enhance.hiresFolder = 'items'");
+    REQUIRE(e.cache.detailFolder() == "items");
+    script::shutdownEnhancements(e.ctx);
+    CHECK(e.cache.detailFolder().empty());
+  }
+  SUBCASE("destroying the host clears it") {
+    HiresEnv e;
+    e.config.set("enhancements", "1");
+    {
+      script::ScriptHost host(e.ctx);
+      REQUIRE(host.boot());
+      CHECK(e.cache.detailFolder() == "items");
+    }
+    CHECK(e.cache.detailFolder().empty());
+  }
+  SUBCASE("no texture cache is fine") {
+    test::ScriptEnv probe(std::string(CHOCO_TEST_ASSETS) + "/ui/modal");
+    probe.wm.setTextures(nullptr);
+    script::loadOverlay(probe.ctx, "choc3", script::embeddedEnhanceShared(), "Enhance.hiresFolder = 'items'");
+    CHECK(probe.log.contains("[enhancements] on (choc3)"));
+    script::shutdownEnhancements(probe.ctx);
+  }
+}

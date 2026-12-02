@@ -1,6 +1,9 @@
 #pragma once
 
+#include <cstddef>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "gfx/Types.h"
 
@@ -30,6 +33,13 @@ class Texture {
   const std::string& options() const { return options_; }  // text after '?' in the requested name, else empty
   void* handle() const { return handle_; }
 
+  // Sharper copies of the same picture (hi-res items, docs/design/hires-items.md): 2x first, then 4x when present. Empty for
+  // nearly every texture. A level is an ordinary texture that has no details of its own; the base keeps it alive.
+  const std::vector<std::shared_ptr<const Texture>>& details() const { return details_; }
+  std::size_t detailCount() const { return details_.size(); }
+  // Level 0 is this texture, level i >= 1 is details()[i - 1]. `i` must be at most detailCount().
+  const Texture& level(std::size_t i) const { return i == 0 ? *this : *details_[i - 1]; }
+
  private:
   friend class TextureCache;
   friend class text::GlyphAtlas;  // atlas pages are textures built from memory
@@ -37,6 +47,7 @@ class Texture {
   int width_ = 0, height_ = 0, pixelWidth_ = 0, pixelHeight_ = 0;
   std::string path_, options_, maskPath_;
   void* handle_ = nullptr;
+  std::vector<std::shared_ptr<const Texture>> details_;
   TextureUploader* uploader_ = nullptr;  // must outlive the texture
 };
 

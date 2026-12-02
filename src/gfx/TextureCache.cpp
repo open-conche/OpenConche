@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstdio>
 
+#include "gfx/Detail.h"
 #include "gfx/Image.h"
 
 namespace choco::gfx {
@@ -84,7 +85,13 @@ std::shared_ptr<Texture> TextureCache::load(std::string_view name, std::string_v
   }
   const std::string maskPath = findMask(r.path, mask);
   const std::string key = lower(r.path) + (maskPath.empty() ? std::string() : "|" + lower(maskPath));
-  if (auto it = entries_.find(key); it != entries_.end()) return it->second;
+  if (auto it = entries_.find(key); it != entries_.end()) {
+    if (auto in = detailInternal_.find(key); in != detailInternal_.end()) {  // first asked for by a script now
+      detailInternal_.erase(in);
+      it->second->options_ = r.options;
+    }
+    return it->second;
+  }
 
   ImageData img;
   if (!loadPixels(r.path, maskPath, img)) {
@@ -105,7 +112,71 @@ std::shared_ptr<Texture> TextureCache::load(std::string_view name, std::string_v
   tex->handle_ = handle;
   tex->uploader_ = uploader_;
   entries_[key] = tex;
+  if (!detailFolder_.empty() && maskPath.empty()) attachDetails(*tex, img);
   return tex;
+}
+
+void TextureCache::setDetailFolder(std::string folder) {
+  std::replace(folder.begin(), folder.end(), '\\', '/');
+  while (!folder.empty() && folder.back() == '/') folder.pop_back();
+  detailFolder_ = lower(std::move(folder));
+}
+
+void TextureCache::attachDetails(Texture& base, const ImageData& img) {
+  const std::string& path = base.path_;
+  const auto slash = path.rfind('/');
+  const std::string dir = slash == std::string::npos ? std::string() : lower(path.substr(0, slash));
+  if (dir != detailFolder_) return;
+  const std::string stem = path.substr(slash == std::string::npos ? 0 : slash + 1);
+  if (stem.size() <= 4 || lower(stem.substr(stem.size() - 4)) != ".png") return;
+  const std::string name = stem.substr(0, stem.size() - 4);
+  if (name.size() >= 4 && lower(name.substr(name.size() - 4)) == "_big") return;
+  const auto bigPath = fs_.resolve(path.substr(0, path.size() - stem.size()) + name + "_big.png");
+  if (!bigPath) return;
+  const std::string bigKey = lower(*bigPath);
+  if (detailRefused_.count(bigKey)) return;
+
+  ImageData big;
+  auto bytes = fs_.readFile(*bigPath);
+  if (!bytes || !decodeImage(*bytes, big)) {
+    diag::err("[gfx] cannot decode texture '%s'\n", bigPath->c_str());
+    detailRefused_.insert(bigKey);
+    return;
+  }
+  const bool ratioOk = big.width % img.width == 0 && big.height % img.height == 0 && big.width / img.width == big.height / img.height;
+  const int factor = ratioOk ? big.width / img.width : 0;
+  if (factor != 2 && factor != 4) {
+    detailRefused_.insert(bigKey);
+    return;
+  }
+  if (pairDifference(img, big) > kDetailMaxDifference) {
+    diag::err("[gfx] %s is a different picture; not used\n", bigPath->c_str());
+    detailRefused_.insert(bigKey);
+    return;
+  }
+
+  std::shared_ptr<Texture> shipped;
+  if (auto it = entries_.find(bigKey); it != entries_.end()) {
+    shipped = it->second;
+  } else {
+    void* handle = uploader_ ? uploader_->upload(big.rgba.data(), big.width, big.height) : nullptr;
+    if (uploader_ && !handle) {
+      diag::err("[gfx] cannot upload texture '%s'\n", bigPath->c_str());  // may be transient: the next load tries again
+      return;
+    }
+    shipped.reset(new Texture());
+    shipped->width_ = shipped->pixelWidth_ = big.width;
+    shipped->height_ = shipped->pixelHeight_ = big.height;
+    shipped->path_ = *bigPath;
+    shipped->handle_ = handle;
+    shipped->uploader_ = uploader_;
+    entries_[bigKey] = shipped;
+    detailInternal_.insert(bigKey);
+  }
+  if (factor == 4) {
+    if (auto half = makeFromPixels("$detail:" + lower(path), boxReduce(big, 2))) base.details_.push_back(std::move(half));
+  }
+  base.details_.push_back(std::move(shipped));
 }
 
 bool TextureCache::loadImage(std::string_view name, ImageData& out) const {
@@ -198,12 +269,19 @@ const AlphaMask* TextureCache::alphaOf(const Texture& tex) const {
 }
 
 void TextureCache::trim() {
-  for (auto it = entries_.begin(); it != entries_.end();) {
-    if (it->second.use_count() == 1) {
-      memory_.erase(it->first);
-      it = entries_.erase(it);
-    } else {
-      ++it;
+  // A base holds its detail levels, so dropping it can leave a level (earlier in the map) held by the cache alone: go on until
+  // a pass drops nothing.
+  for (bool dropped = true; dropped;) {
+    dropped = false;
+    for (auto it = entries_.begin(); it != entries_.end();) {
+      if (it->second.use_count() == 1) {
+        memory_.erase(it->first);
+        detailInternal_.erase(it->first);
+        it = entries_.erase(it);
+        dropped = true;
+      } else {
+        ++it;
+      }
     }
   }
 }

@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "gfx/Detail.h"
 #include "gfx/Quad.h"
 #include "platform/Window.h"
 
@@ -272,7 +273,15 @@ void SdlRenderer::drawTexture(const gfx::Texture& tex, gfx::RectF src, gfx::Rect
   if (tex.width() <= 0 || tex.height() <= 0) return;
   const auto v = gfx::buildTexturedQuad(src, dst, tex.width(), tex.height(), tint, rotationDeg, origin, hflip, vflip);
   static constexpr int idx[6] = {0, 1, 2, 0, 2, 3};
-  drawGeometry(&tex, v, idx, blend);
+  // A texture with sharper levels (hi-res items) draws the picked level's pixels through the base texture's vertices: the
+  // coordinates are 0..1, so they fit any level. The scale is asked here and not taken from impl_->scale, which is only
+  // refreshed at a flush: this draw may be the first of a frame or follow a resize. Plain textures pay one size check.
+  const gfx::Texture* use = &tex;
+  if (tex.detailCount() > 0) {
+    const gfx::Texture& lvl = tex.level(gfx::pickDetail(tex, src, dst, outputScaleXY()));
+    if (lvl.handle()) use = &lvl;
+  }
+  drawGeometry(use, v, idx, blend);
 }
 
 std::unique_ptr<gfx::RenderTarget> SdlRenderer::createTarget(int, int) {

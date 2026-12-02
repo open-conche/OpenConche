@@ -23,7 +23,8 @@ pref from the live state (FD §1 event 0x13, FD §3).
   fits the output, centres it, and converts mouse events back with `SDL_ConvertEventToRenderCoordinates`. A click in
   the bars arrives with a logical position outside 800x600 and `inArea == false`; the window system ignores it.
 - **Sprites are the games' own 800x600 art, scaled on the GPU** (linear filtering). They cannot be sharper than the
-  shipped pictures.
+  shipped pictures, with one exception: with enhancements on, item pictures that ship a `_big` file are drawn from its pixels
+  at an output scale above 1 (`docs/design/hires-items.md`).
 - **Text is rasterised at the output resolution.** `TextLayout::drawImpl` reads `Renderer::outputScaleXY()`, which is
   the letterbox rectangle's size over 800x600 (`SDL_GetRenderLogicalPresentationRect`), and asks the glyph atlas for
   glyphs at that scale. Glyphs come from the games' own font outlines (`.mvec`), so text is sharp at any output size,

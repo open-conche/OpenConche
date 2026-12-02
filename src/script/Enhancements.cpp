@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "gfx/TextureCache.h"
 #include "script/Bind.h"
 #include "script/Embedded.h"
 #include "script/GameModule.h"
@@ -220,6 +221,27 @@ void removeOverlayGlobals(lua_State* L) {
   lua_setglobal(L, "Enhance");
 }
 
+// Enhance.hiresFolder (docs/design/hires-items.md section 5): a string names the folder of item pictures the texture
+// cache may sharpen. Any other non-nil value is ignored and logged. Returns "" for none.
+std::string readHiresFolder(ScriptContext& ctx) {
+  lua_State* L = ctx.lua.L();
+  const int top = lua_gettop(L);
+  std::string folder;
+  lua_getglobal(L, "Enhance");
+  if (lua_istable(L, -1)) {
+    lua_pushstring(L, "hiresFolder");
+    lua_gettable(L, -2);
+    if (lua_type(L, -1) == LUA_TSTRING) folder.assign(lua_tostring(L, -1), lua_strlen(L, -1));
+    else if (!lua_isnil(L, -1)) ctx.log.write("[enhancements] Enhance.hiresFolder is not a string; ignored");
+  }
+  lua_settop(L, top);
+  return folder;
+}
+
+void clearHiresFolder(ScriptContext& ctx) {
+  if (gfx::TextureCache* t = ctx.wm.textures()) t->setDetailFolder("");
+}
+
 }  // namespace
 
 void bootEnhancements(ScriptContext& ctx) {
@@ -246,6 +268,7 @@ void loadOverlay(ScriptContext& ctx, const std::string& id, std::string_view sha
     // A broken overlay never stops the game: the state is the switch's off state.
     ctx.log.write("[enhancements] " + failure);
     removeOverlayGlobals(L);
+    clearHiresFolder(ctx);
     ctx.log.write("[enhancements] off");
     return;
   }
@@ -257,6 +280,8 @@ void loadOverlay(ScriptContext& ctx, const std::string& id, std::string_view sha
   ctx.wm.setTextLimitHook([state](const std::string& name, int length, const std::string& ignore) {
     return textLimitHook(*state, name, length, ignore);
   });
+  // After both files ran cleanly, and before any item texture loads (the cache is made first, the entry script runs later).
+  if (gfx::TextureCache* t = ctx.wm.textures()) t->setDetailFolder(readHiresFolder(ctx));
   ctx.log.write("[enhancements] on (" + id + ")");
 }
 
@@ -264,6 +289,7 @@ void shutdownEnhancements(ScriptContext& ctx) {
   ctx.wm.setWheelHook({});
   ctx.wm.setCommandHook({});
   ctx.wm.setTextLimitHook({});
+  clearHiresFolder(ctx);
 }
 
 }  // namespace choco::script

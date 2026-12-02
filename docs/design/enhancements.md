@@ -1,7 +1,9 @@
 # Enhancements
 
 Optional conveniences the original games never had: the mouse wheel scrolls lists and adjusts quantities,
-Chocolatier 1's trade screen commits what is pending when it is closed, and Chocolatier 2's money counts up in finer steps. They are the one place the engine
+Chocolatier 1's trade screen commits what is pending when it is closed, Chocolatier 2's money counts up in finer steps,
+Chocolatier 1's port animations keep moving under dialogs, and item pictures are drawn from their sharper `_big` files when
+the window is scaled up. They are the one place the engine
 deliberately departs from the originals' observable behaviour, so they are switchable per game and nothing in
 this document applies when the switch is off.
 
@@ -25,9 +27,9 @@ names and natives. The engine gives the overlay two generic hooks and knows noth
   `--log-unimplemented`, `--no-assets`, `--pick-game`) never reads the library and is **off**,
   so the suite keeps exercising the originals' behaviour. `--config enhancements=1` turns it on for a test, and
   `--config` wins over the library in every run.
-- Off means: no overlay is loaded, no hook is installed, and wheel events are dropped (not routed, not logged).
+- Off means: no overlay is loaded, no hook is installed, no extra picture pixels are loaded (the texture cache's detail folder stays empty), and wheel events are dropped (not routed, not logged).
 - An overlay that fails to load or run is logged as `[enhancements] <error>` and then `[enhancements] off`; the
-  `Enhance` global and the `Enhance*` natives are removed, no hook is installed, and the boot goes on as for off.
+  `Enhance` global and the `Enhance*` natives are removed, no hook is installed, no item-picture folder is set, and the boot goes on as for off.
 - The overlay is fixed at boot: changing the switch for the running game applies from its next start.
 
 ## 2. The wheel event
@@ -167,6 +169,17 @@ A Lua error in any hook is logged once per message text and counts as "not handl
   works there unchanged; a mod that renames them leaves the wheel without effect.
 - Nothing is committed on close: every trade is its own popup.
 
+**Item pictures** (all three overlays; design and rules in `docs/design/hires-items.md`)
+- Each overlay sets `Enhance.hiresFolder` to the game's item folder: `"item"` (Chocolatier 1 and 2), `"items"`
+  (Chocolatier 3 and Reforged). `loadOverlay` reads it only after the shared file and the game's file both ran without
+  error, and passes it to `TextureCache::setDetailFolder` on the window manager's cache (nothing happens when there is
+  no cache). That is before the entry script, so before any item texture loads. The engine names no game folder.
+- The value must be a string. Any other non-nil value is ignored (the feature stays off) and logged once as
+  `[enhancements] Enhance.hiresFolder is not a string; ignored`; a missing value is silent.
+- A failing overlay, and `shutdownEnhancements` (the host going away), clear the folder, so off means no extra pixels.
+- With the folder set, a picture that has a `<name>_big` pair of the same picture is drawn from the sharper pixels when
+  the output scale is above 1; the sizes, hit tests and what scripts see do not change. At output scale 1 the picture is unchanged, also when a script draws it enlarged.
+
 The Great Chocolate Chase has no overlay.
 
 ## 6. Tests
@@ -177,7 +190,8 @@ The Great Chocolate Chase has no overlay.
   switch off (no `Enhance` global, wheel dropped, presses and their messages untouched, destroying the host removes
   both hooks); every embedded overlay loading cleanly; a failing overlay booting as off; multi-notch presses of a
   close button; a replacement resumed into the Main coroutine; the per-variant lookup of the switch (moved install,
-  shared folder); `games.cfg` round trip of the per-variant key.
+  shared folder); `games.cfg` round trip of the per-variant key; `Enhance.hiresFolder` reaching the texture cache (set by
+  each embedded overlay, ignored when not a string, left empty by a broken overlay, cleared by shutdown, a null cache).
 - `SimpleAnimation` under a pushed modal (tests/test_choc1_menu.cpp): advances with `Enhance.livePort`, frozen without it.
 - Scenarios (one per game, `--config enhancements=1`, skipped without the game's assets): the wheel in each
   place listed in section 5, and for Chocolatier 1 the three closes (nothing pending, affordable, not affordable).

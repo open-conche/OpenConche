@@ -238,6 +238,7 @@ set(CHOCO_ENGINE_SOURCES
   src/assets/Xml.cpp
   src/gfx/AnmSheet.cpp
   src/gfx/Curve.cpp
+  src/gfx/Detail.cpp
   src/gfx/HitMask.cpp
   src/gfx/Image.cpp
   src/gfx/Quad.cpp
@@ -1091,6 +1092,11 @@ if(Python3_Interpreter_FOUND)
             --openconche $<TARGET_FILE:openconche> --mode fullscreen --display-size 2560x1440 --gfx
             --assets ${CMAKE_CURRENT_SOURCE_DIR}/tests/assets/gfx
             --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/gfx_fullscreen)
+  # Hi-res item pictures through the renderer: synthetic fixture, switch on and off at scale 1 and 2.
+  add_test(NAME hires_items
+    COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_hires_items.py
+            --openconche $<TARGET_FILE:openconche> --assets ${CMAKE_CURRENT_SOURCE_DIR}/tests/assets/hires
+            --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/hires_items)
   # Fonts: the scene needs two shipped fonts from the Reforged assets, copied at test time (skipped when absent).
   foreach(m windowed1 windowed2 fullscreen)
     set(extra --mode windowed --scale 1)

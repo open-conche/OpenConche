@@ -466,3 +466,431 @@ TEST_CASE("SdlRenderer keeps drawing unrotated 1:1 quads after a resize, clipped
   CHECK(litPixels(false, 0) == full);
   CHECK(litPixels(true, 0) == cut);
 }
+
+// ---- hi-res item pictures (docs/design/hires-items.md) ----
+
+#include "app/Diagnostics.h"
+#include "gfx/Detail.h"
+
+namespace {
+
+// A w x h picture: a filled disc (colour r,g,b) on transparent pixels whose colour is `junk`.
+ImageData disc(int w, int h, unsigned char r, unsigned char g, unsigned char b, unsigned char junk = 0) {
+  ImageData img;
+  img.width = w;
+  img.height = h;
+  img.rgba.resize(static_cast<std::size_t>(w) * h * 4);
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const double dx = (x + 0.5) / w - 0.5, dy = (y + 0.5) / h - 0.5;
+      const bool in = dx * dx + dy * dy < 0.16;
+      auto* p = &img.rgba[(static_cast<std::size_t>(y) * w + x) * 4];
+      p[0] = in ? r : junk;
+      p[1] = in ? g : junk;
+      p[2] = in ? b : junk;
+      p[3] = in ? 255 : 0;
+    }
+  }
+  return img;
+}
+
+void writeImage(const fs::path& p, const ImageData& img) {
+  fs::create_directories(p.parent_path());
+  REQUIRE(choco::platform::writePng(p.string(), img.width, img.height, img.rgba.data()));
+}
+
+// The small picture and its big file at `ratio` (the same disc drawn at more pixels).
+void writePair(const fs::path& dir, const char* name, int w, int h, int ratio) {
+  writeImage(dir / "items" / (std::string(name) + ".png"), disc(w, h, 200, 100, 50));
+  writeImage(dir / "items" / (std::string(name) + "_big.png"), disc(w * ratio, h * ratio, 200, 100, 50));
+}
+
+std::string readAll(const fs::path& p) {
+  std::ifstream f(p, std::ios::binary);
+  return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+
+std::size_t countOf(const std::string& hay, const std::string& needle) {
+  std::size_t n = 0;
+  for (auto at = hay.find(needle); at != std::string::npos; at = hay.find(needle, at + 1)) ++n;
+  return n;
+}
+
+}  // namespace
+
+TEST_CASE("hi-res items: pairs get detail levels and the base stays what it was") {
+  auto dir = makeTemp("hires_pairs");
+  writePair(dir, "a", 32, 32, 2);
+  writePair(dir, "b", 32, 32, 4);
+  writePair(dir, "c", 64, 32, 2);
+  choco::assets::AssetFS afs(dir.string(), "");
+  FakeUploader up;
+  TextureCache cache(afs, &up);
+  cache.setDetailFolder("Items/");
+  CHECK(cache.detailFolder() == "items");
+
+  auto a = cache.load("items/a");
+  REQUIRE(a);
+  CHECK(a->width() == 32);
+  CHECK(a->height() == 32);
+  CHECK(a->pixelWidth() == 32);
+  CHECK(a->path() == "items/a.png");
+  REQUIRE(a->detailCount() == 1);
+  CHECK(a->details()[0]->width() == 64);
+  CHECK(&a->level(0) == a.get());
+  CHECK(&a->level(1) == a->details()[0].get());
+  CHECK(a->details()[0]->detailCount() == 0);
+
+  auto b = cache.load("ITEMS/B?opt=1");
+  REQUIRE(b);
+  CHECK(b->options() == "opt=1");
+  REQUIRE(b->detailCount() == 2);
+  CHECK(b->details()[0]->width() == 64);   // the derived 2x step
+  CHECK(b->details()[1]->width() == 128);  // the shipped file
+  CHECK(b->details()[0]->path() == "$detail:items/b.png");
+
+  auto c = cache.load("items/c");
+  REQUIRE(c);
+  REQUIRE(c->detailCount() == 1);
+  CHECK(c->details()[0]->width() == 128);
+  CHECK(c->details()[0]->height() == 64);
+
+  // The alpha mask is still the small file's.
+  const AlphaMask* m = cache.alphaOf(*a);
+  REQUIRE(m);
+  CHECK(m->width() == 32);
+}
+
+TEST_CASE("hi-res items: nothing pairs outside the rules") {
+  auto dir = makeTemp("hires_none");
+  writePair(dir, "ok", 32, 32, 2);
+  writePair(dir, "r3", 32, 32, 3);
+  writeImage(dir / "items/uneven.png", disc(32, 32, 200, 100, 50));
+  writeImage(dir / "items/uneven_big.png", disc(64, 128, 200, 100, 50));
+  writeImage(dir / "items/lonely.png", disc(32, 32, 200, 100, 50));
+  writeImage(dir / "items/other.png", disc(32, 32, 200, 100, 50));
+  writeImage(dir / "items/other_big.png", disc(64, 64, 10, 20, 255));  // a different picture
+  writePair(dir, "masked", 32, 32, 2);
+  writeImage(dir / "items/mask.png", disc(32, 32, 255, 255, 255));
+  writePair(dir, "sub/deep", 32, 32, 2);
+  writeImage(dir / "image/elsewhere.png", disc(32, 32, 200, 100, 50));
+  writeImage(dir / "image/elsewhere_big.png", disc(64, 64, 200, 100, 50));
+  choco::assets::AssetFS afs(dir.string(), "");
+
+  {  // off
+    FakeUploader up;
+    TextureCache cache(afs, &up);
+    auto t = cache.load("items/ok");
+    REQUIRE(t);
+    CHECK(t->detailCount() == 0);
+    CHECK(up.uploads == 1);
+    CHECK(cache.size() == 1);
+  }
+  FakeUploader up;
+  TextureCache cache(afs, &up);
+  cache.setDetailFolder("items");
+  for (const char* n : {"items/r3", "items/uneven", "items/lonely", "items/other", "items/sub/deep", "image/elsewhere"}) {
+    auto t = cache.load(n);
+    REQUIRE(t);
+    CHECK_MESSAGE(t->detailCount() == 0, n);
+  }
+  auto masked = cache.load("items/masked", "items/mask");
+  REQUIRE(masked);
+  CHECK(masked->detailCount() == 0);
+  auto big = cache.load("items/ok_big");
+  REQUIRE(big);
+  CHECK(big->detailCount() == 0);
+  CHECK(big->width() == 64);
+  // A folder that names another directory pairs nothing.
+  FakeUploader up2;
+  TextureCache other(afs, &up2);
+  other.setDetailFolder("image");
+  CHECK(other.load("items/ok")->detailCount() == 0);
+  CHECK(other.load("image/elsewhere")->detailCount() == 1);
+}
+
+TEST_CASE("hi-res items: the big file is one cache entry, whoever asks first") {
+  auto dir = makeTemp("hires_share");
+  writePair(dir, "a", 32, 32, 2);
+  writePair(dir, "b", 32, 32, 4);
+  choco::assets::AssetFS afs(dir.string(), "");
+  FakeUploader up;
+  TextureCache cache(afs, &up);
+  cache.setDetailFolder("items");
+
+  // The small file first: the script's later request for x_big gets the level itself, with its own options.
+  auto a = cache.load("items/a");
+  REQUIRE(a);
+  const int uploadsAfterSmall = up.uploads;
+  auto aBig = cache.load("items/a_big?o=1");
+  CHECK(aBig == a->details()[0]);
+  CHECK(aBig->options() == "o=1");
+  CHECK(aBig->width() == 64);
+  CHECK(up.uploads == uploadsAfterSmall);
+
+  // x_big first: the small file's level is that texture.
+  auto bBig = cache.load("items/b_big");
+  REQUIRE(bBig);
+  const int uploads = up.uploads;
+  auto b = cache.load("items/b");
+  REQUIRE(b);
+  REQUIRE(b->detailCount() == 2);
+  CHECK(b->details()[1] == bBig);
+  CHECK(up.uploads == uploads + 2);  // the base and the derived 2x only
+}
+
+TEST_CASE("hi-res items: trim frees a base and its levels in one call and keeps a held big") {
+  auto dir = makeTemp("hires_trim");
+  writePair(dir, "a", 32, 32, 4);
+  writePair(dir, "z", 32, 32, 4);
+  choco::assets::AssetFS afs(dir.string(), "");
+  FakeUploader up;
+  TextureCache cache(afs, &up);
+  cache.setDetailFolder("items");
+  cache.load("items/a");
+  cache.load("items/z");
+  CHECK(cache.size() == 6);  // two bases, two derived, two shipped
+  cache.trim();
+  CHECK(cache.size() == 0);
+  CHECK(up.live.empty());
+
+  auto keep = cache.load("items/a_big");
+  cache.load("items/a");
+  CHECK(cache.size() == 3);
+  cache.trim();
+  CHECK(cache.size() == 1);
+  CHECK(cache.load("items/a_big") == keep);
+  CHECK(up.live.size() == 1);
+  CHECK(up.live.count(keep->handle()) == 1);
+  keep.reset();
+  cache.trim();
+  CHECK(cache.size() == 0);
+  CHECK(up.live.empty());
+
+  // A base the script still holds keeps its levels through trim.
+  auto base = cache.load("items/z");
+  cache.trim();
+  CHECK(cache.size() == 3);
+  CHECK(base->detailCount() == 2);
+}
+
+TEST_CASE("hi-res items: reuploadAll renews every level once and a failed upload leaves a plain texture") {
+  auto dir = makeTemp("hires_reup");
+  writePair(dir, "a", 32, 32, 4);
+  choco::assets::AssetFS afs(dir.string(), "");
+  {
+    FakeUploader up;
+    TextureCache cache(afs, &up);
+    cache.setDetailFolder("items");
+    auto a = cache.load("items/a");
+    REQUIRE(a);
+    REQUIRE(a->detailCount() == 2);
+    void* h0 = a->handle();
+    void* h1 = a->details()[0]->handle();
+    void* h2 = a->details()[1]->handle();
+    const int before = up.uploads;
+    cache.reuploadAll();
+    CHECK(up.uploads == before + 3);
+    CHECK(a->handle() != h0);
+    CHECK(a->details()[0]->handle() != h1);
+    CHECK(a->details()[1]->handle() != h2);
+    CHECK(up.live.size() == 3);
+    CHECK(up.live.count(a->handle()) == 1);
+    CHECK(up.live.count(a->details()[0]->handle()) == 1);
+    CHECK(up.live.count(a->details()[1]->handle()) == 1);
+  }
+  struct FailBig : FakeUploader {
+    void* upload(const std::uint8_t* p, int w, int h) override { return w > 32 ? nullptr : FakeUploader::upload(p, w, h); }
+  } failing;
+  TextureCache cache(afs, &failing);
+  cache.setDetailFolder("items");
+  auto a = cache.load("items/a");
+  REQUIRE(a);
+  CHECK(a->detailCount() == 0);
+  CHECK(failing.live.size() == 1);
+  CHECK(cache.size() == 1);
+}
+
+TEST_CASE("hi-res items: a different picture is logged once per file, not at each reload") {
+  auto dir = makeTemp("hires_log");
+  writeImage(dir / "items/other.png", disc(32, 32, 200, 100, 50));
+  writeImage(dir / "items/other_big.png", disc(64, 64, 10, 20, 255));
+  choco::assets::AssetFS afs(dir.string(), "");
+  FakeUploader up;
+  TextureCache cache(afs, &up);
+  cache.setDetailFolder("items");
+  const std::string log = (dir / "log.txt").string();
+  std::string error;
+  REQUIRE(choco::diag::openLog(log, error));
+  for (int i = 0; i < 3; ++i) {
+    auto t = cache.load("items/other");
+    REQUIRE(t);
+    CHECK(t->detailCount() == 0);
+    t.reset();
+    cache.trim();
+  }
+  CHECK(cache.load("items/other_big"));
+  choco::diag::closeLog();
+  const std::string text = readAll(log);
+  CHECK(countOf(text, "other_big.png is a different picture; not used") == 1);
+  CHECK(countOf(text, "not found") == 0);
+}
+
+TEST_CASE("hi-res items: a missing big file is quiet") {
+  auto dir = makeTemp("hires_quiet");
+  writeImage(dir / "items/solo.png", disc(32, 32, 1, 2, 3));
+  choco::assets::AssetFS afs(dir.string(), "");
+  FakeUploader up;
+  TextureCache cache(afs, &up);
+  cache.setDetailFolder("items");
+  const std::string log = (dir / "log.txt").string();
+  std::string error;
+  REQUIRE(choco::diag::openLog(log, error));
+  CHECK(cache.load("items/solo")->detailCount() == 0);
+  choco::diag::closeLog();
+  CHECK(readAll(log).find("items/solo") == std::string::npos);
+}
+
+TEST_CASE("pairDifference: zero for a reduced copy, large for another shape, blind to transparent colour") {
+  const ImageData small = disc(32, 32, 200, 100, 50);
+  CHECK(pairDifference(small, disc(64, 64, 200, 100, 50)) < 10.0);  // edge pixels differ: the small disc is not anti-aliased
+  CHECK(pairDifference(small, disc(128, 128, 200, 100, 50)) < 10.0);  // edge pixels differ: the small disc is not anti-aliased
+  ImageData up2;
+  up2.width = 64;
+  up2.height = 64;
+  up2.rgba.resize(64 * 64 * 4);
+  for (int y = 0; y < 64; ++y)
+    for (int x = 0; x < 64; ++x)
+      for (int c = 0; c < 4; ++c) up2.rgba[(static_cast<std::size_t>(y) * 64 + x) * 4 + c] = small.rgba[(static_cast<std::size_t>(y / 2) * 32 + x / 2) * 4 + c];
+  CHECK(pairDifference(small, up2) == 0.0);
+  CHECK(boxReduce(up2, 2).rgba == small.rgba);
+  CHECK(pairDifference(small, disc(64, 64, 10, 20, 255)) > kDetailMaxDifference);
+  ImageData square = disc(64, 64, 200, 100, 50);
+  for (std::size_t i = 0; i < square.rgba.size(); i += 4) { square.rgba[i] = 200; square.rgba[i + 1] = 100; square.rgba[i + 2] = 50; square.rgba[i + 3] = 255; }
+  CHECK(pairDifference(small, square) > kDetailMaxDifference);
+  CHECK(pairDifference(disc(32, 32, 200, 100, 50, 0), disc(64, 64, 200, 100, 50, 255)) ==
+        pairDifference(disc(32, 32, 200, 100, 50, 0), disc(64, 64, 200, 100, 50, 0)));
+  CHECK(pairDifference(disc(32, 32, 200, 100, 50, 77), up2) == 0.0);
+  CHECK(pairDifference(small, disc(48, 48, 200, 100, 50)) > kDetailMaxDifference);
+  CHECK(pairDifference(small, disc(64, 128, 200, 100, 50)) > kDetailMaxDifference);
+}
+
+TEST_CASE("pickDetail chooses the smallest level that is sharp enough") {
+  auto dir = makeTemp("hires_pick");
+  writePair(dir, "a", 32, 32, 2);
+  writePair(dir, "b", 32, 32, 4);
+  writeImage(dir / "items/plain.png", disc(32, 32, 1, 1, 1));
+  choco::assets::AssetFS afs(dir.string(), "");
+  FakeUploader up;
+  TextureCache cache(afs, &up);
+  cache.setDetailFolder("items");
+  auto one = cache.load("items/a");
+  auto two = cache.load("items/b");
+  auto none = cache.load("items/plain");
+  const RectF whole{0, 0, 32, 32}, dst{10, 10, 32, 32};
+  auto pick = [&](const Texture& t, float ratio) { return pickDetail(t, whole, dst, {ratio, ratio}); };
+  CHECK(pick(*one, 0.5f) == 0);
+  CHECK(pick(*one, 1.0f) == 0);
+  CHECK(pick(*one, 1.01f) == 0);
+  CHECK(pick(*one, 1.5f) == 1);
+  CHECK(pick(*one, 2.0f) == 1);
+  CHECK(pick(*one, 3.0f) == 1);
+  CHECK(pick(*one, 6.0f) == 1);
+  CHECK(pick(*two, 0.5f) == 0);
+  CHECK(pick(*two, 1.0f) == 0);
+  CHECK(pick(*two, 1.01f) == 0);
+  CHECK(pick(*two, 1.5f) == 1);
+  CHECK(pick(*two, 2.0f) == 1);
+  CHECK(pick(*two, 3.0f) == 2);
+  CHECK(pick(*two, 4.0f) == 2);
+  CHECK(pick(*two, 6.0f) == 2);
+  CHECK(pick(*none, 4.0f) == 0);
+  CHECK(pickDetail(*two, whole, {0, 0, 16, -64}, {1.5f, 1.5f}) == 2);
+  CHECK(pickDetail(*two, {}, {0, 0, 32, 32}, {3, 3}) == 2);
+  CHECK(pickDetail(*two, whole, {0, 0, 16, 16}, {2, 2}) == 0);
+  CHECK(pickDetail(*two, {0, 0, 16, 32}, dst, {4, 4}) == 0);
+  CHECK(pickDetail(*two, {1, 0, 32, 32}, dst, {4, 4}) == 0);
+  // At output scale 1 (or less) the original pixels stay, even when a script enlarges the picture.
+  CHECK(pickDetail(*two, whole, {0, 0, 64, 64}, {1, 1}) == 0);
+  CHECK(pickDetail(*two, whole, {0, 0, 128, 128}, {1, 1}) == 0);
+  CHECK(pickDetail(*two, whole, {0, 0, 128, 128}, {0.5f, 0.5f}) == 0);
+  CHECK(pickDetail(*two, whole, {0, 0, 64, 64}, {1.01f, 1.01f}) == 0);
+  CHECK(pickDetail(*one, whole, {0, 0, 64, 64}, {1, 1.5f}) == 1);  // the larger axis decides
+  CHECK(pickDetail(*one, whole, {0, 0, 64, 64}, {1.5f, 1.5f}) == 1);
+}
+
+TEST_CASE("hi-res items: the derived 2x level holds the premultiplied box average of the big file") {
+  auto dir = makeTemp("hires_pixels");
+  // The small picture: left half opaque red, right half transparent (with a green colour that must not leak).
+  ImageData small;
+  small.width = small.height = 8;
+  small.rgba.resize(8 * 8 * 4);
+  for (int y = 0; y < 8; ++y)
+    for (int x = 0; x < 8; ++x) {
+      unsigned char* p = &small.rgba[(static_cast<std::size_t>(y) * 8 + x) * 4];
+      const bool in = x < 4;
+      p[0] = in ? 255 : 0; p[1] = in ? 0 : 255; p[2] = 0; p[3] = in ? 255 : 0;
+    }
+  ImageData big;
+  big.width = big.height = 32;
+  big.rgba.resize(32 * 32 * 4);
+  for (int y = 0; y < 32; ++y)
+    for (int x = 0; x < 32; ++x)
+      for (int c = 0; c < 4; ++c) big.rgba[(static_cast<std::size_t>(y) * 32 + x) * 4 + c] = small.rgba[(static_cast<std::size_t>(y / 4) * 8 + x / 4) * 4 + c];
+  // The 2x2 block at the top left: one opaque red pixel and three transparent green ones.
+  for (int i = 0; i < 4; ++i) {
+    const int x = i % 2, y = i / 2;
+    unsigned char* p = &big.rgba[(static_cast<std::size_t>(y) * 32 + x) * 4];
+    const bool in = i == 0;
+    p[0] = in ? 255 : 0; p[1] = in ? 0 : 255; p[2] = 0; p[3] = in ? 255 : 0;
+  }
+  writeImage(dir / "items/e.png", small);
+  writeImage(dir / "items/e_big.png", big);
+  choco::assets::AssetFS afs(dir.string(), "");
+  struct Capture : FakeUploader {
+    std::map<void*, ImageData> pixels;
+    void* upload(const std::uint8_t* rgba, int w, int h) override {
+      void* handle = FakeUploader::upload(rgba, w, h);
+      pixels[handle].width = w;
+      pixels[handle].height = h;
+      pixels[handle].rgba.assign(rgba, rgba + static_cast<std::size_t>(w) * h * 4);
+      return handle;
+    }
+  } up;
+  TextureCache cache(afs, &up);
+  cache.setDetailFolder("items");
+  auto e = cache.load("items/e");
+  REQUIRE(e);
+  REQUIRE(e->detailCount() == 2);
+  const ImageData& lvl = up.pixels.at(e->details()[0]->handle());
+  REQUIRE(lvl.width == 16);
+  REQUIRE(lvl.height == 16);
+  auto px = [&](int x, int y) { return std::array<int, 4>{lvl.rgba[(static_cast<std::size_t>(y) * 16 + x) * 4], lvl.rgba[(static_cast<std::size_t>(y) * 16 + x) * 4 + 1], lvl.rgba[(static_cast<std::size_t>(y) * 16 + x) * 4 + 2], lvl.rgba[(static_cast<std::size_t>(y) * 16 + x) * 4 + 3]}; };
+  CHECK(px(0, 0) == std::array<int, 4>{255, 0, 0, 64});  // coverage-weighted colour, a quarter of the alpha
+  CHECK(px(1, 0) == std::array<int, 4>{255, 0, 0, 255});
+  CHECK(px(15, 15)[3] == 0);
+  // The shipped level is the file's own pixels.
+  CHECK(up.pixels.at(e->details()[1]->handle()).rgba == big.rgba);
+}
+
+TEST_CASE("hi-res items: an upload failure of the big file is tried again at the next load") {
+  auto dir = makeTemp("hires_retry");
+  writePair(dir, "a", 32, 32, 2);
+  choco::assets::AssetFS afs(dir.string(), "");
+  struct Flaky : FakeUploader {
+    bool failBig = true;
+    void* upload(const std::uint8_t* p, int w, int h) override { return (failBig && w > 32) ? nullptr : FakeUploader::upload(p, w, h); }
+  } up;
+  TextureCache cache(afs, &up);
+  cache.setDetailFolder("items");
+  {
+    auto a = cache.load("items/a");
+    REQUIRE(a);
+    CHECK(a->detailCount() == 0);
+  }
+  cache.trim();
+  up.failBig = false;
+  auto again = cache.load("items/a");
+  REQUIRE(again);
+  CHECK(again->detailCount() == 1);
+}

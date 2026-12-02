@@ -3,6 +3,10 @@
 -- The enhancement overlay for Chocolatier 3 (and the Reforged variant, which has the same module id) (docs/design/enhancements.md section 5).
 -- Assigns Enhance.onWheel / Enhance.beforeCommand and locals only; never a game global.
 
+-- Item pictures: the texture cache may draw the sharper "<name>_big" file of a picture in this folder when the window is
+-- scaled up (docs/design/hires-items.md). Read by the engine after this file ran cleanly.
+Enhance.hiresFolder = "items"
+
 local kMaxCount = 9999999
 
 -- The register popup's quantity: the wheel adds the notches to `count` (never below 0) the way typing changes it, so
