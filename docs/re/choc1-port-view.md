@@ -142,7 +142,7 @@ Common fields: `time` (`+4`, default **1000** ms, integer) and `loop` (`+8`, def
     segments only (constant speed over the visible length, faster than the full polyline would imply); the position jumps instantaneously from the
     end of the segment before the gap to the start of the segment after it; there is no segment to interpolate across, and the heading is always that of
     a real segment (never a direction across the gap). Only `L >= 750` is skipped, so on an 800 px wide map this means an edge-to-edge hop.
-  * The "C1 data never sets it true" claim in earlier notes was wrong: `skip` is set **true in the Lua code, not in the data files**, by
+  * `skip` is set **true in the Lua code, not in the data files**, by
     `LLeg:GetPath` (`sim/travel.lua:58`, a literal `true`) and by `LLeg:CreateReverseLeg` (`travel.lua:79`, literal `true`); only the generated airship
     route (`travel.lua:275`) sets `false`. See `choc1-map.md` section 3.6 for the routes that actually contain a skipped segment.
 * Evaluate at elapsed `t` (ms, unsigned): if `loop`, `t = t % time`; then `t` is clamped to `time` (at or beyond `time` it returns "finished"
