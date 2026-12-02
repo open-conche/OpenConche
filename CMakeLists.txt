@@ -135,6 +135,9 @@ if(NOT MSVC)
 else()
   target_compile_definitions(lua50 PRIVATE _CRT_SECURE_NO_WARNINGS)
   target_compile_options(lua50 PRIVATE /w)
+  # The 1.2 release, built by GitHub with MSVC 19.52 (Visual Studio 2026), crashed in ltable.c's resize at startup, while
+  # the same sources built with 19.44 ran. Lua 5.0.2's pointer-cast-heavy C is not worth optimising: build it without.
+  target_compile_options(lua50 PRIVATE /Od)
 endif()
 
 # ---- Engine ----
