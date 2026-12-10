@@ -17,7 +17,7 @@ if(CHOCO_RELEASE)
   set(SDL_FORCE_STATIC_VCRT ON CACHE BOOL "" FORCE)
 endif()
 
-project(chocolatier_engine VERSION 1.3 LANGUAGES C CXX)
+project(chocolatier_engine VERSION 1.4 LANGUAGES C CXX)
 
 # Visual Studio generators compile one file at a time per project unless /MP is set (/m only parallelises across projects).
 if(MSVC)
@@ -472,6 +472,9 @@ if(CHOCO_NODE)
   add_test(NAME web_keyboard
     COMMAND ${CHOCO_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_web_keyboard.js
             ${CMAKE_CURRENT_SOURCE_DIR}/packaging/web/index.html)
+  add_test(NAME web_saves
+    COMMAND ${CHOCO_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_web_saves.js
+            ${CMAKE_CURRENT_SOURCE_DIR}/packaging/web/saves.js)
 endif()
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)

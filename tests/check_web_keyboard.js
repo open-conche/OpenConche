@@ -32,14 +32,17 @@ function element() {
 }
 const canvas = element(), statusLine = element();
 let kbd = null;
+const docEvents = element(), winEvents = element();
 const document = {
+  addEventListener: docEvents.addEventListener,
+  visibilityState: 'visible',
   body: element(),
   getElementById: (id) => (id === 'canvas' ? canvas : statusLine),
   createElement(tag) { const el = element(); if (tag === 'input') kbd = el; return el; },
   get activeElement() { return active || this.body; }, // as a browser: never null
 };
 let finePointer = false;
-const window = { matchMedia: () => ({ matches: finePointer }) };
+const window = { addEventListener: winEvents.addEventListener, matchMedia: () => ({ matches: finePointer }) };
 const page = { window, document, URLSearchParams, location: { search: '?game=g' }, CHOCO_GAMES: [{ id: 'g', title: 'G' }], console };
 vm.createContext(page);
 vm.runInContext(script, page);
@@ -127,4 +130,20 @@ finePointer = true;
 page.chocoTextInput(1);
 assert(active === kbd, 'with a mouse or trackpad the input is focused without a click');
 
-console.log('web keyboard bridge: ok');
+// Leaving the page: the exit save runs when the page is hidden or about to unload, once the engine is up.
+calls = [];
+let saved = 0;
+page.Module.ccall = (name) => { calls.push(name); return saved; };
+assert(!winEvents.fire('beforeunload').prevented);
+expect('nothing to call before the engine is up', []);
+page.Module.onRuntimeInitialized();
+docEvents.fire('visibilitychange');
+expect('a visible page', []);
+document.visibilityState = 'hidden';
+docEvents.fire('visibilitychange');
+expect('hidden', ['choco_web_leaving']);
+assert(!winEvents.fire('beforeunload').prevented, 'no game to save: no prompt');
+saved = 1;
+assert(winEvents.fire('beforeunload').prevented, 'a saved game asks to confirm');
+
+console.log('web page bridge: ok');

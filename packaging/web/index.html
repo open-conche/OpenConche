@@ -21,9 +21,15 @@
     /* The chooser, the page without a ?game= query. */
     #chooser { color: #ddd; font: 18px/1.6 system-ui, sans-serif; padding: 12vh 8vw; }
     #chooser h1 { font-weight: 600; font-size: 28px; margin: 0 0 24px; }
-    #chooser a { display: block; color: #fff; text-decoration: none; background: #3a1a12; border-radius: 10px;
-                 padding: 18px 24px; margin: 12px 0; font-size: 22px; }
+    #chooser .game { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    #chooser a { flex: 1 1 320px; color: #fff; text-decoration: none; background: #3a1a12; border-radius: 10px;
+                 padding: 18px 24px; font-size: 22px; }
+    #chooser button { color: #ddd; background: #241612; border: 0; border-radius: 10px; padding: 0 16px;
+                      min-height: 44px; font: 15px system-ui, sans-serif; cursor: pointer; }
+    /* The chooser is an ordinary page: it scrolls when the list is taller than the window. */
+    body.chooser { overflow: auto; touch-action: auto; }
     #chooser a:active { background: #5a2a1c; }
+    #chooser #version { color: #988; font-size: 14px; margin: 24px 0 0; }
     /* The on-screen keyboard's anchor (see chocoTextInput): focusable, never visible. */
     #kbd { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; font-size: 16px;
            -webkit-user-select: text; user-select: text; /* Safari refuses focus to an input under user-select: none */ }
@@ -33,20 +39,48 @@
   <div id="status">Loading…</div>
   <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
   <script src="games.js"></script>
+  <script src="saves.js"></script>
   <script>
     var game = new URLSearchParams(location.search).get('game');
     var statusLine = document.getElementById('status'); // window.status is the browser's own, hence the name
     var gameChosen = CHOCO_GAMES.some(function (g) { return g.id === game; });
     if (!gameChosen) {
-      // No game asked for: the chooser, one link per packaged game. The engine is not loaded (see the end).
+      // No game asked for: the chooser, one link per packaged game with the download and upload of its saves
+      // (saves.js). The engine is not loaded (see the end).
       document.body.innerHTML = '<div id="chooser"><h1>OpenConche</h1></div>';
+      document.body.className = 'chooser';
       var chooser = document.getElementById('chooser');
+      var button = function (row, text, onclick) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = text;
+        b.onclick = onclick;
+        row.appendChild(b);
+      };
       CHOCO_GAMES.forEach(function (g) {
+        var row = document.createElement('div');
+        row.className = 'game';
         var a = document.createElement('a');
         a.href = '?game=' + encodeURIComponent(g.id);
         a.textContent = g.title;
-        chooser.appendChild(a);
+        row.appendChild(a);
+        var picker = document.createElement('input');
+        picker.type = 'file';
+        picker.accept = '.zip,application/zip';
+        picker.hidden = true;
+        picker.onchange = function () {
+          if (picker.files[0]) ChocoSaves.upload(g.id, g.title, picker.files[0]);
+          picker.value = ''; // the same file can be picked again
+        };
+        button(row, 'Download saves', function () { ChocoSaves.download(g.id); });
+        button(row, 'Upload saves', function () { picker.click(); });
+        row.appendChild(picker);
+        chooser.appendChild(row);
       });
+      var version = document.createElement('p');
+      version.id = 'version';
+      version.textContent = 'version ' + CHOCO_VERSION;
+      chooser.appendChild(version);
     }
 
     // The user folder (/user, the saves and prefs) lives in IndexedDB. Mounted and read back before main runs; the
@@ -65,6 +99,24 @@
         if (leaveWhenSynced) location.href = location.pathname;
       });
     }
+
+    // Closing, reloading or leaving the page runs no code after it, so the game's exit save runs while the page can
+    // still do so: when it is hidden (a tab switch, a minimise, a closing tab; the one notice a phone gives) and before
+    // it unloads. IndexedDB writes are asynchronous, so beforeunload also asks the browser for its "leave site?" prompt
+    // when there was something to save, which gives the write time to finish.
+    var engineReady = false;
+    function saveOnLeave() {
+      return engineReady && Module.ccall('choco_web_leaving', 'number', [], []) === 1;
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') saveOnLeave();
+    });
+    window.addEventListener('beforeunload', function (e) {
+      if (saveOnLeave()) {
+        e.preventDefault();
+        e.returnValue = ''; // older browsers prompt on this instead
+      }
+    });
 
     // The hidden input. SDL's web backend can neither raise an on-screen keyboard nor compose dead keys, so while the
     // engine wants text (chocoTextInput(1), from Window::setTextInput) typing goes through this input. With a mouse or
@@ -147,10 +199,12 @@
         statusLine.textContent = text;
         statusLine.classList.toggle('hidden', !text);
       },
+      onRuntimeInitialized: function () { engineReady = true; },
       postRun: [function () { statusLine.classList.add('hidden'); }],
       print: function (text) { console.log(text); },
       printErr: function (text) { console.warn(text); },
       onAbort: function (what) {
+        engineReady = false;
         statusLine.textContent = 'The engine stopped: ' + what;
         statusLine.classList.remove('hidden');
         document.body.appendChild(statusLine); // back out of SDL's hidden container (see keyboardInput)

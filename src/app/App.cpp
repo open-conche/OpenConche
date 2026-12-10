@@ -250,6 +250,8 @@ struct Session {
   void step();
   // After the last frame: the exit save and the end-of-run reports. Returns the exit code.
   int finish();
+  // Runs the game's exit save if it has one and a game was loaded or stored in this run. Returns whether it ran.
+  bool exitSave();
 
   Options &o;
   const script::GameModule *gameModule = nullptr;
@@ -1160,6 +1162,17 @@ void Session::step() {
   }
 }
 
+// The original saves unconditionally at exit (docs/re/focus-and-display.md section 4). We save iff a save was loaded
+// or stored in this run, whatever Main's state: a game that was played and then lost Main still saves its state. The
+// never-initialised Player (nothing loaded or stored) is not saved, and SaveGameString also refuses its serialised
+// fingerprint.
+bool Session::exitSave() {
+  if (!host || !*gameModule->profile().exitSave || !host->gameStateTouched())
+    return false;
+  host->runString(gameModule->profile().exitSave);
+  return true;
+}
+
 int Session::finish() {
   if (driver && driver->expectPending()) {
     driver->failIfPending("the app stopped first");
@@ -1169,18 +1182,9 @@ int Session::finish() {
     diag::outText(windowManager->dump());
     std::fflush(stdout);
   }
-  // The original saves unconditionally here (docs/re/focus-and-display.md
-  // section 4). We save iff a save was loaded or stored in this run, whatever
-  // Main's state: a game that was played and then lost Main still saves its
-  // state. The never-initialised Player (nothing loaded or stored) is not
-  // saved, and SaveGameString also refuses its serialised fingerprint.
-  if (host && *gameModule->profile().exitSave) {
-    if (!host->gameStateTouched())
-      diag::out("[save] exit save skipped: no game was loaded or saved in this "
-                "run\n");
-    else
-      host->runString(gameModule->profile().exitSave);
-  }
+  if (!exitSave() && host && *gameModule->profile().exitSave)
+    diag::out("[save] exit save skipped: no game was loaded or saved in this "
+              "run\n");
   if (!o.logUnimplementedFile.empty() &&
       !stubLog.writeFile(o.logUnimplementedFile)) {
     diag::err("cannot write '%s'\n", o.logUnimplementedFile.c_str());
@@ -1203,12 +1207,14 @@ int Session::finish() {
 // The browser owns the frame loop: emscripten_set_main_loop never returns, so the session lives on the heap and
 // deletes itself after its last frame. The switcher's reboot is a desktop feature (the web page is one game).
 namespace {
+Session *webSession = nullptr; // the running one, for choco_web_leaving
 void webFrame(void *arg) {
   auto *s = static_cast<Session *>(arg);
   s->step();
   if (s->running)
     return;
   emscripten_cancel_main_loop();
+  webSession = nullptr;
   const int rc = s->finish();
   delete s;
   diag::out("[app] web run ended with exit code %d: back to the chooser\n", rc);
@@ -1216,6 +1222,15 @@ void webFrame(void *arg) {
   platform::syncUserDir(true); // the exit save reaches IndexedDB, then the page goes to the chooser
 }
 } // namespace
+
+// The page is being hidden or closed (packaging/web/index.html): a browser gives no other chance to run the exit save,
+// and a hidden tab gets no more frames, so it runs here, between two frames. The run goes on if the page comes back.
+extern "C" EMSCRIPTEN_KEEPALIVE int choco_web_leaving() {
+  if (!webSession || !webSession->exitSave())
+    return 0;
+  diag::out("[save] page leaving: exit save run\n");
+  return 1;
+}
 #endif
 
 int App::run() {
@@ -1228,6 +1243,7 @@ int App::run() {
     delete s;
     return rc;
   }
+  webSession = s;
   emscripten_set_main_loop_arg(webFrame, s, 0, 1); // 0: requestAnimationFrame; 1: unwinds, does not return
   return 0;
 #else

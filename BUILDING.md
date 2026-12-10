@@ -53,7 +53,10 @@ shipped binary loads them at run time if present.
 The engine also builds for the browser with Emscripten (`cmake/Web.cmake`:
 `emcmake cmake ... -DCHOCO_WEB_GAMES="choc3=<assets dir>"`, then the `web`
 target). The result is a static site with the game data packaged in; saves live
-in the browser's IndexedDB. It is meant for your own copies on your own network. What you do with it is up
+in the browser's IndexedDB. Hiding or closing the page runs the game's exit
+save, and closing or reloading a game in progress asks to confirm. The game
+list can download a game's saves as a zip and upload one again; the zip holds
+the same files as the desktop user folder, so saves move between machines. It is meant for your own copies on your own network. What you do with it is up
 to you, but this is legal territory: don't put the game data on a public site
 unless you have permission to distribute the original assets. The reason for
 this support is to make iOS and Android usable without native apps for them.

@@ -4,11 +4,13 @@
 #         -DCHOCO_WEB_GAMES="choc3=/path/to/chocolatier3/assets;choc2=/path/to/chocolatier2/assets"
 #     cmake --build build-web --target web
 #
-# build-web/web/ is then a static site: the engine (openconche.js, openconche.wasm), the page (packaging/web/index.html),
-# games.js (the packaged games, with titles for the chooser) and one data package per game (<id>.data with its <id>.js loader, made by
+# build-web/web/ is then a static site: the engine (openconche.js, openconche.wasm), the page (packaging/web/index.html
+# and saves.js, the chooser's download and upload of saves),
+# games.js (the packaged games, with titles for the chooser, and the engine version it shows) and one data package per game (<id>.data with its <id>.js loader, made by
 # Emscripten's file_packager from the assets directory, minus CHOCO_WEB_EXCLUDE). The page picks the game by its ?game=<id> query, shows a
 # chooser when there is none, and boots the engine with --assets /assets/<id> --userdir /user/<id>. The user folder is an
-# IDBFS mount (the browser's IndexedDB), flushed after every save (platform::syncUserDir).
+# IDBFS mount (the browser's IndexedDB), flushed after every save (platform::syncUserDir). Hiding or closing the page
+# runs the game's exit save (choco_web_leaving).
 #
 # The frame loop is the browser's (emscripten_set_main_loop in app/App.cpp); there are no threads (the audio prefetch
 # worker is skipped), so the site needs no cross-origin isolation headers and serves from any static file server.
@@ -76,15 +78,16 @@ foreach(entry IN LISTS CHOCO_WEB_GAMES)
   endif()
   string(APPEND games_js "{id: \"${id}\", title: \"${title}\"}")
 endforeach()
-string(APPEND games_js "];\n")
+string(APPEND games_js "];\nvar CHOCO_VERSION = \"${PROJECT_VERSION}\";\n")
 file(GENERATE OUTPUT "${web_dir}/games.js" CONTENT "${games_js}")
 
 add_custom_command(
-  OUTPUT "${web_dir}/openconche.js" "${web_dir}/openconche.wasm" "${web_dir}/index.html"
+  OUTPUT "${web_dir}/openconche.js" "${web_dir}/openconche.wasm" "${web_dir}/index.html" "${web_dir}/saves.js"
   COMMAND ${CMAKE_COMMAND} -E make_directory "${web_dir}"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:openconche> $<TARGET_FILE_DIR:openconche>/openconche.wasm
-          "${CMAKE_SOURCE_DIR}/packaging/web/index.html" "${web_dir}/"
-  DEPENDS openconche "${CMAKE_SOURCE_DIR}/packaging/web/index.html"
+          "${CMAKE_SOURCE_DIR}/packaging/web/index.html"
+          "${CMAKE_SOURCE_DIR}/packaging/web/saves.js" "${web_dir}/"
+  DEPENDS openconche "${CMAKE_SOURCE_DIR}/packaging/web/index.html" "${CMAKE_SOURCE_DIR}/packaging/web/saves.js"
   COMMENT "Assembling the site in ${web_dir}"
   VERBATIM)
 add_custom_target(web ALL DEPENDS "${web_dir}/openconche.js" ${web_outputs})

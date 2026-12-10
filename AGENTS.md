@@ -46,7 +46,9 @@ Web build (`cmake/Web.cmake`): with Emscripten installed, `emcmake cmake -S . -B
 a static site: the engine as WebAssembly, `packaging/web/index.html` and one data package per listed game (Emscripten's
 file_packager; delete `<id>.data` to repack after the assets change). `index.html` without a query is a chooser listing the packaged games; `index.html?game=<id>` boots that game with
 `--assets /assets/<id> --userdir /user/<id>`; the user folder is an IDBFS mount in the browser's IndexedDB, flushed after
-every write (`platform::syncUserDir`), and the run's end goes back to the chooser. The browser owns the frame loop (`App.cpp`'s
+every write (`platform::syncUserDir`), and the run's end goes back to the chooser. Hiding or closing the page runs the
+game's exit save (`choco_web_leaving`), and `beforeunload` asks to confirm when it did. The chooser downloads and
+uploads a game's user folder as a zip (`packaging/web/saves.js`, straight from IndexedDB in IDBFS's record layout). The browser owns the frame loop (`App.cpp`'s
 `Session::step` through `emscripten_set_main_loop`); there are no threads (the audio prefetch worker is skipped), so any
 static file server will do. The in-game switcher (badge and chord) is off there: the chooser is the way between games. A tablet gets its on-screen keyboard from a hidden input the page focuses on a tap while the
 engine wants text (`chocoTextInput`, fed back through `choco_web_text` / `choco_web_key` in `platform/Window.cpp`).
