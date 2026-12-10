@@ -1,5 +1,10 @@
 # OpenConche — a new engine for the Chocolatier games
 
+[![Latest release](https://img.shields.io/github/v/release/open-conche/OpenConche)](https://github.com/open-conche/OpenConche/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/open-conche/OpenConche/total)](https://github.com/open-conche/OpenConche/releases)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-blue)](https://github.com/open-conche/OpenConche/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 A modern, open source, cross-platform engine for running Chocolatier,
 Chocolatier 2: Secret Ingredients, Chocolatier: Decadence by Design, and the
 spin-off The Great Chocolate Chase.
