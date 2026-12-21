@@ -209,8 +209,8 @@ Order of ingredient columns follows Lua `next()` order of the `counts` table, wh
 
 ### 5.2 `Draw()` (0x21ecc)
 
-1. `TWindow::Draw` (children).
-2. Draw the product sprite, then the timer sprite (the hand is its child), both with an identity draw spec (their own translations place them: product at (itemx, itemy), timer at (countx, county)).
+1. `TWindow::Draw`.
+2. Draw the product sprite, then the timer sprite (the hand is its child), both under the child windows: the `count` text reads on the dial's dark centre. Draw them with an identity draw spec (their own translations place them: product at (itemx, itemy), timer at (countx, county)).
 3. Let `W` = window width, `cw = W / 6` (13.17 for w=79), `n = ingredientCount`, and start `x = (cw + (W - n*cw)) / 2`, the centre of the first of `n` columns centred in the window. `weeks = _weeksPerColumn[playerRank]`, a float table inside the binary (`__const`, address 0x192b40) indexed **directly by rank**: index 0..6 = **4, 6, 8, 8, 8, 10, 10**, so rank 1 -> 6, rank 2 -> 8, rank 3 -> 8, rank 4 -> 8, rank 5 -> 10 (rank 6 -> 10, rank 0 -> 4; ranks above 6 read unrelated data). The same 0..6 span matches `lowIngredientCutoff` in `sim/factory.lua`. For each ingredient i in order:
    * `ratio = Player.supply[name] (default 0) / weeks`. `Player.supply[name]` is `have / need` in game ticks (`Player:UpdateSupplies`).
    * `h = min(ratio * barHeight, barHeight)`.

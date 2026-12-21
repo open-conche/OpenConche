@@ -373,13 +373,30 @@ TEST_CASE("DookieDropper: it reads the product, the ingredients and the supply, 
     }
   CHECK(found == 1);
 
+  // The children are drawn over the gauge art: `count` is the number on the timer dial.
+  struct Mark : ui::Window {
+    using ui::Window::Window;
+    void draw(ui::DrawContext& c) const override { c.renderer.fillRect({0, 0, 1, 1}, {1, 0, 1, 1}, gfx::Blend::Normal); }
+  };
+  auto mark = std::make_unique<Mark>(f.wm);
+  mark->setRect({0, 0, 1, 1});
+  d->adoptFront(std::move(mark));
+  rr.clear();
+  ui::drawWindow(*d, ctx);
+  REQUIRE(rr.count(gfx::RecordingRenderer::Call::Kind::FillRect) == 2);
+  std::vector<gfx::ColorF> fills;
+  for (const auto& c : rr.calls())
+    if (c.kind == gfx::RecordingRenderer::Call::Kind::FillRect) fills.push_back(c.color);
+  CHECK(fills.back() == gfx::ColorF{1, 0, 1, 1});
+
   // More supply turns it green.
   REQUIRE(f.run("Player.supply.sugar = 7") == 0);
   rr.clear();
   ui::drawWindow(*d, ctx);
-  CHECK(rr.count(gfx::RecordingRenderer::Call::Kind::FillRect) == 1);
+  CHECK(rr.count(gfx::RecordingRenderer::Call::Kind::FillRect) == 2);  // the bar and the mark
   for (const auto& c : rr.calls())
-    if (c.kind == gfx::RecordingRenderer::Call::Kind::FillRect) CHECK(c.color == DookieDropper::barColour(1));
+    if (c.kind == gfx::RecordingRenderer::Call::Kind::FillRect && c.color != gfx::ColorF{1, 0, 1, 1})
+      CHECK(c.color == DookieDropper::barColour(1));
 }
 
 // ---- the host: grab, release, lifetime ----

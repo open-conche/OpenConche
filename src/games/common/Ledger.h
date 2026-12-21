@@ -24,7 +24,7 @@ class DookieDropper : public ui::RolloverWindow {
   std::string_view typeName() const override { return "DookieDropper"; }
   void init(const ui::Style& style) override;
   void postChildrenInit(const ui::Style& style) override;
-  void postDraw(ui::DrawContext& ctx) const override;
+  void draw(ui::DrawContext& ctx) const override;
   std::string detail() const override;
 
   // Reads Player.factories[name], the product it makes, and Player.rank.

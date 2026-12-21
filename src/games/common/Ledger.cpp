@@ -219,7 +219,7 @@ void DookieDropper::animate() {
   productScale_ = clockMs_ >= 2000 ? 0.25f : static_cast<float>((t % period) + 1) * 0.25f / static_cast<float>(period);
 }
 
-void DookieDropper::postDraw(ui::DrawContext& ctx) const {
+void DookieDropper::draw(ui::DrawContext& ctx) const {
   gfx::Renderer& r = ctx.renderer;
   const float ox = ctx.origin.x, oy = ctx.origin.y;
   const gfx::ColorF white{1, 1, 1, ctx.alpha};
