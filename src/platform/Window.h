@@ -117,6 +117,9 @@ class Window : public InputInjector {
   // (the green button, a window menu) is reported the same way, once. A changed output size is reported as one Resized
   // event at the end of the poll; the window is resizable and any shape other than 4:3 is letterboxed.
   std::vector<InputEvent> pollEvents();
+  // Returns when an event is waiting for pollEvents, or after `ms`.
+  void waitForEvent(int ms);
+  bool minimized() const;
   // False if the platform refused the change (the state is then unchanged).
   bool toggleFullscreen();
   // Text input (the OS keyboard, IME and typed-character events) is on only while a text field has the focus. The area

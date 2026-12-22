@@ -39,8 +39,8 @@ void outText(const std::string& text);
 void setLogMotion(bool on);
 void logInput(bool motion, const char* fmt, ...) CHOCO_PRINTF_FORMAT2;
 
-// The app loop's focus state, shown in the report (foreground=, backgroundDelayMs=).
-void setAppState(bool foreground, int backgroundDelayMs);
+// The app loop's focus state, shown in the report (foreground=).
+void setAppState(bool foreground);
 
 // The full diagnostics report. `ctx` may be null (no script host): then only the engine clock is reported.
 std::string buildReport(script::ScriptContext* ctx, double platformNowMs, long frame);

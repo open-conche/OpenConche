@@ -110,12 +110,10 @@ void outText(const std::string& text) {
 
 namespace {
 bool gForeground = true;
-int gBackgroundDelayMs = 0;
 }  // namespace
 
-void setAppState(bool foreground, int backgroundDelayMs) {
+void setAppState(bool foreground) {
   gForeground = foreground;
-  gBackgroundDelayMs = backgroundDelayMs;
 }
 
 std::string buildReport(script::ScriptContext* ctx, double platformNowMs, long frame) {
@@ -127,7 +125,7 @@ std::string buildReport(script::ScriptContext* ctx, double platformNowMs, long f
   std::snprintf(buf, sizeof buf, "; script clock %.1f ms (frame %llu), window manager clock %.1f ms\n", ctx->clock.nowMs,
                 static_cast<unsigned long long>(ctx->clock.frame), ctx->wm.nowMs());
   r += buf;
-  r += "app: foreground=" + std::to_string(gForeground ? 1 : 0) + " backgroundDelayMs=" + std::to_string(gBackgroundDelayMs) + "\n";
+  r += "app: foreground=" + std::to_string(gForeground ? 1 : 0) + "\n";
 
   if (ctx->host) r += ctx->host->diagnose();
   r += ctx->wm.diagnose();

@@ -56,6 +56,8 @@ constexpr const char *kSwitchKey =
          // such chord; the platform's injectKey names are case-insensitive, the EVENT's key is what SDL returns)
 constexpr const char *kFpsKey = "F"; // with Ctrl/Cmd+Shift: the frame-rate overlay (no game reads the chord)
 constexpr double kHeadlessFrameMs = 1000.0 / 60.0;
+constexpr int kBackgroundFrameMs = 33; // the longest wait between frames without the focus
+constexpr int kMinimizedFrameMs = 250; // ... and with the window minimised, where nobody sees them
 // The game switcher (the badge, the chord, the finder's dialogs) is a desktop feature: the web page is one game,
 // chosen on the site's index page (packaging/web/index.html), and it has no folder dialog or games list.
 #ifdef __EMSCRIPTEN__
@@ -305,8 +307,6 @@ struct Session {
   std::optional<gfx::text::TextLayout> badgeText;
   FrameMeter meter; // the frame-rate overlay (windowed runs only)
   bool foreground = true;
-  int backgroundDelayMs = 0; // the original's idle sleep: 10, 20, ... 1000 ms
-                             // per loop while backgrounded
 
  private:
   void pumpWindows();
@@ -1031,7 +1031,7 @@ void Session::step() {
       if (e.foreground == foreground)
         break;
       foreground = e.foreground;
-      diag::setAppState(foreground, backgroundDelayMs);
+      diag::setAppState(foreground);
       diag::out("[app] %s\n", foreground ? "foreground" : "background");
       if (scriptCtx && scriptCtx->gameState)
         scriptCtx->gameState->setForeground(foreground, nowMs);
@@ -1146,20 +1146,13 @@ void Session::step() {
   window->present();
   meter.presentEnd(SDL_GetTicksNS());
   meter.mark(FrameMeter::kPresent, SDL_GetTicksNS());
-  // A backgrounded window keeps ticking but sleeps longer each loop; only
-  // --headless runs (including scripted ones) are exempt from the throttle.
-  if (!o.headless && !foreground) {
-    backgroundDelayMs = std::min(backgroundDelayMs + 10, 1000);
-    diag::setAppState(foreground, backgroundDelayMs);
 #ifndef __EMSCRIPTEN__
-    // On the web SDL_Delay is a busy-wait (no Asyncify), which pins the tab at 100%; the browser already
-    // throttles requestAnimationFrame for a tab that is not visible.
-    SDL_Delay(static_cast<std::uint32_t>(backgroundDelayMs));
+  // A backgrounded window keeps ticking at a lower rate, and an event (a click, the focus coming back) ends the wait
+  // at once. The original sleeps ever longer instead, up to 1 s a loop. Not on the web: SDL's wait is a busy-wait
+  // there, and the browser throttles a tab that is not visible.
+  if (!o.headless && !foreground)
+    window->waitForEvent(window->minimized() ? kMinimizedFrameMs : kBackgroundFrameMs);
 #endif
-  } else {
-    backgroundDelayMs = 0;
-    diag::setAppState(foreground, 0);
-  }
 }
 
 // The original saves unconditionally at exit (docs/re/focus-and-display.md section 4). We save iff a save was loaded

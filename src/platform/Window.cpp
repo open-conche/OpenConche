@@ -315,6 +315,10 @@ bool Window::applyFullscreen(bool on) {
 
 bool Window::toggleFullscreen() { return applyFullscreen(!isFullscreen()); }
 
+bool Window::minimized() const { return (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_MINIMIZED) != 0; }
+
+void Window::waitForEvent(int ms) { SDL_WaitEventTimeout(nullptr, ms); }
+
 std::vector<InputEvent> Window::pollEvents() {
   std::vector<InputEvent> out;
   SDL_Event ev;
