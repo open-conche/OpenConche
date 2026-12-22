@@ -17,7 +17,7 @@ if(CHOCO_RELEASE)
   set(SDL_FORCE_STATIC_VCRT ON CACHE BOOL "" FORCE)
 endif()
 
-project(chocolatier_engine VERSION 1.4 LANGUAGES C CXX)
+project(chocolatier_engine VERSION 1.5 LANGUAGES C CXX)
 if(APPLE)
   enable_language(OBJCXX)  # src/platform/MacClick.mm
 endif()
