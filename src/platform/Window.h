@@ -14,6 +14,9 @@
 #include "platform/Platform.h"
 #include "platform/Png.h"
 
+union SDL_Event;
+struct SDL_FPoint;
+
 namespace choco::platform {
 
 struct Color {
@@ -196,6 +199,10 @@ class Window : public InputInjector {
 
  private:
   struct Impl;
+#ifdef __APPLE__
+  static bool clickFilter(void* self, SDL_Event* ev);
+  void releaseHeld(const SDL_FPoint* at);  // window coordinates; null: where SDL put them
+#endif
   void flushDraws() const {
     if (flushHook_) flushHook_();
   }

@@ -1,6 +1,9 @@
 #include "platform/Window.h"
 #include "app/Diagnostics.h"
 #include "platform/WindowIcon.h"
+#ifdef __APPLE__
+#include "platform/MacClick.h"
+#endif
 
 #include <SDL3/SDL.h>
 #ifdef __EMSCRIPTEN__
@@ -13,6 +16,8 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <memory>
+#include <vector>
 
 namespace choco::platform {
 
@@ -30,12 +35,23 @@ struct Window::Impl {
   std::deque<std::pair<int, int>> injectedResizes;  // script `resize` requests, applied in order with the other events
   std::deque<std::string> injectedCompositions;
   bool compositionPending = false;
+#ifdef __APPLE__
+  std::unique_ptr<MacClicks> clicks;
+  bool pushing = false;                      // a click of our own is being pushed: clickFilter leaves it alone
+  std::vector<SDL_Event> heldReleases;       // the releases SDL inferred (one per button), waiting for the real one
+  Uint64 heldUntil = 0;
+  bool softPress = false;                    // pressed with no physical button down, not yet released
+#endif
 };
 
 namespace {
 constexpr Sint32 kInjectedTextCode = 1;  // SDL_EVENT_USER code marking one entry of injectedText
 constexpr Sint32 kInjectedResizeCode = 2;  // ... and one entry of injectedResizes
 constexpr Sint32 kInjectedCompositionCode = 3;
+#ifdef __APPLE__
+constexpr SDL_MouseID kMovedClick = 0x6d6f7665;  // `which` of a button event whose position is not SDL's
+constexpr Uint64 kHeldReleaseMs = 500;
+#endif
 }
 
 namespace {
@@ -169,6 +185,15 @@ Window::Window(Platform& platform, const WindowConfig& config)
   reportedFullscreen_ = isFullscreen();  // what SDL accepted, not what was asked
   outputSize(reportedW_, reportedH_);  // the size at startup is not news
   ok_ = true;
+#ifdef __APPLE__
+  if (!headless_) {
+    impl_->clicks = std::make_unique<MacClicks>(impl_->window, [this](bool down, float x, float y) {
+      const SDL_FPoint at{x, y};
+      releaseHeld(down ? nullptr : &at);  // a new press: the real release never came
+    });
+    SDL_SetEventFilter(clickFilter, this);
+  }
+#endif
 #ifdef __EMSCRIPTEN__
   webWindow = this;
 #endif
@@ -218,7 +243,63 @@ EMSCRIPTEN_KEEPALIVE void choco_web_key(const char* spec) {
 }
 #endif
 
+#ifdef __APPLE__
+// A click from an automation or accessibility tool moves neither the pointer nor the state of the physical button, and
+// SDL reads both from the system: it gives a button event the pointer's position, and on any motion event with no
+// physical button down it infers a release there and then ignores the real one. The game then sees a press on a button
+// and a release elsewhere, which clicks nothing. The same happens to a real click when the game lags behind it. So a
+// button event takes the position macOS gave it, an inferred release waits a moment for the real one, and until the
+// release the pointer's own motion is dropped: leaving a button cancels its press.
+bool Window::clickFilter(void* self, SDL_Event* ev) {
+  Impl& impl = *static_cast<Window*>(self)->impl_;
+  if (ev->type == SDL_EVENT_MOUSE_MOTION) return !impl.softPress;
+  if (ev->type != SDL_EVENT_MOUSE_BUTTON_DOWN && ev->type != SDL_EVENT_MOUSE_BUTTON_UP) return true;
+  if (impl.pushing) return true;
+  float x = 0, y = 0;
+  if (!impl.clicks->take(ev->button.down, x, y)) {
+    if (ev->button.down) return true;
+    impl.heldReleases.push_back(*ev);
+    impl.heldUntil = SDL_GetTicks() + kHeldReleaseMs;
+    return false;
+  }
+  const bool motionDropped = impl.softPress;
+  impl.softPress = ev->button.down && !MacClicks::physicalButtonDown();
+  if (!motionDropped && std::abs(x - ev->button.x) < 2 && std::abs(y - ev->button.y) < 2) return true;
+  ev->button.x = x;
+  ev->button.y = y;
+  ev->button.windowID = SDL_GetWindowID(impl.window);
+  ev->button.which = kMovedClick;
+  return true;
+}
+
+void Window::releaseHeld(const SDL_FPoint* at) {
+  std::vector<SDL_Event> held;
+  if (impl_->heldReleases.empty()) return;
+  held.swap(impl_->heldReleases);
+  const bool motionDropped = impl_->softPress;  // the game has not heard where the pointer went since the press
+  impl_->softPress = false;
+  impl_->pushing = true;
+  for (SDL_Event& ev : held) {
+    ev.button.windowID = SDL_GetWindowID(impl_->window);
+    if (motionDropped) ev.button.which = kMovedClick;
+    if (at && (std::abs(at->x - ev.button.x) >= 2 || std::abs(at->y - ev.button.y) >= 2)) {
+      ev.button.x = at->x;
+      ev.button.y = at->y;
+      ev.button.which = kMovedClick;
+    }
+    SDL_PushEvent(&ev);
+  }
+  impl_->pushing = false;
+}
+#endif
+
 Window::~Window() {
+#ifdef __APPLE__
+  SDL_EventFilter filter = nullptr;
+  void* owner = nullptr;
+  if (SDL_GetEventFilter(&filter, &owner) && owner == this) SDL_SetEventFilter(nullptr, nullptr);
+  impl_->clicks.reset();
+#endif
 #ifdef __EMSCRIPTEN__
   if (webWindow == this) webWindow = nullptr;
 #endif
@@ -326,6 +407,9 @@ const char* Window::rendererName() const {
 
 std::vector<InputEvent> Window::pollEvents() {
   std::vector<InputEvent> out;
+#ifdef __APPLE__
+  if (!impl_->heldReleases.empty() && SDL_GetTicks() >= impl_->heldUntil) releaseHeld(nullptr);
+#endif
   SDL_Event ev;
   while (SDL_PollEvent(&ev)) {
     switch (ev.type) {
@@ -352,6 +436,14 @@ std::vector<InputEvent> Window::pollEvents() {
           e.button = ev.button.button;
         }
         e.inArea = inLogicalArea(e.x, e.y);
+#ifdef __APPLE__
+        if (ev.type != SDL_EVENT_MOUSE_MOTION && ev.button.which == kMovedClick) {
+          InputEvent move = e;  // the game last heard of another position
+          move.type = InputEvent::Type::MouseMove;
+          move.button = 0;
+          out.push_back(move);
+        }
+#endif
         out.push_back(e);
         break;
       }
@@ -698,7 +790,13 @@ void Window::injectWindowMouseButton(float wx, float wy, bool down) {
   ev.button.clicks = 1;
   ev.button.x = wx;
   ev.button.y = wy;
+#ifdef __APPLE__
+  impl_->pushing = true;
+#endif
   SDL_PushEvent(&ev);
+#ifdef __APPLE__
+  impl_->pushing = false;
+#endif
 }
 
 void Window::injectWheel(float lx, float ly, int notches) {
