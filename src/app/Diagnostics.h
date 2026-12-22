@@ -26,7 +26,7 @@ bool openLog(const std::string& path, std::string& error);
 bool logOpen();
 void closeLog();
 
-// One line (or several, split at newlines) into the log file only.
+// One line (or several, split at newlines) into the log file only. Safe from any thread.
 void logLine(const std::string& text);
 
 // printf-style: to stdout (or stderr) as before, and into the log file.

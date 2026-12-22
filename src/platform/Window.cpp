@@ -319,6 +319,11 @@ bool Window::minimized() const { return (SDL_GetWindowFlags(impl_->window) & SDL
 
 void Window::waitForEvent(int ms) { SDL_WaitEventTimeout(nullptr, ms); }
 
+const char* Window::rendererName() const {
+  const char* name = SDL_GetRendererName(impl_->renderer);
+  return name ? name : "unknown";
+}
+
 std::vector<InputEvent> Window::pollEvents() {
   std::vector<InputEvent> out;
   SDL_Event ev;

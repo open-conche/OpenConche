@@ -52,6 +52,7 @@ class AssetFS {
   bool exists(std::string_view path) const;
   // The real-case relative path, or for "user:" the lowercased name, or for "::" the name as given; nullopt if missing.
   std::optional<std::string> resolve(std::string_view path) const;
+  // A read that takes 100 ms or more is logged ("[io] slow read"): it holds up the frame that asked for it.
   std::optional<Bytes> readFile(std::string_view path) const;
   std::optional<std::string> readText(std::string_view path) const;
 
@@ -73,6 +74,7 @@ class AssetFS {
   void setUserRoot(std::string dir) { userDir_ = std::move(dir); }
 
  private:
+  std::optional<Bytes> readUntimed(std::string_view path) const;
   struct Entry {
     std::size_t source;
     std::string rel;  // path inside the source, real case

@@ -231,6 +231,8 @@ If the game stops responding (a frozen map, a dialog that never closes), run it 
   longer respond` followed by the traceback of the failing call, and every later report starts that section with
   `MAIN IS DEAD`. After that nothing in the UI reacts; the clock and the window tree still draw.
 - The report also shows `foreground=`. Without the focus a windowed game runs at about 30 frames a second, with its sound paused.
+- Windowed runs log `[system]` (engine version, OS, render driver) at the start, and `[stall]` for any frame of 250 ms or more, with
+  the time of each phase (see `[slow]` below), overlay or not. `[io] slow read` names a file that took 100 ms or more to read.
 - If the log file cannot be opened the game still starts, prints the reason to stderr and shows a message box.
 - Scripted runs use the `diag` command for the same report (`--headless --userdir scratch --script s.txt --log out.log`).
 

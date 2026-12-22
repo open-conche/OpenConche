@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <mutex>
 #include <vector>
 
 #include "platform/PathUtil.h"
@@ -16,6 +17,7 @@ namespace choco::diag {
 namespace {
 
 std::ofstream g_file;
+std::mutex g_fileMutex;  // the audio prefetch thread logs too
 bool g_logMotion = false;
 std::chrono::steady_clock::time_point g_start;
 
@@ -53,6 +55,7 @@ void closeLog() {
 }
 
 void logLine(const std::string& text) {
+  const std::lock_guard<std::mutex> lock(g_fileMutex);
   if (!g_file.is_open()) return;
   const long long ms =
       std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - g_start).count();

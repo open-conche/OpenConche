@@ -1,6 +1,9 @@
 #include "platform/Platform.h"
 
 #include <SDL3/SDL.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 
 namespace choco::platform {
 
@@ -21,6 +24,16 @@ Platform::Platform(bool headless) : headless_(headless) {
 
 Platform::~Platform() {
   if (ok_) SDL_Quit();
+}
+
+std::string systemName() {
+  std::string name = SDL_GetPlatform();
+#ifdef __APPLE__
+  char version[32] = "";
+  std::size_t size = sizeof version;
+  if (sysctlbyname("kern.osproductversion", version, &size, nullptr, 0) == 0) name += std::string(" ") + version;
+#endif
+  return name;
 }
 
 void showWarning(const std::string& title, const std::string& text) {

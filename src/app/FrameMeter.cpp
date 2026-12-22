@@ -15,6 +15,7 @@ constexpr std::uint64_t kLogWindowNs = 1'000'000'000;
 constexpr gfx::RectI kRect{4, 4, 500, 48};
 constexpr const char* kPhaseNames[FrameMeter::kPhases] = {"meter", "input", "animate", "script", "audio", "prepare", "draw", "present"};
 constexpr int kWarmupFrames = 30;
+constexpr double kStallMs = 250;
 
 double ms(std::uint64_t ns) { return static_cast<double>(ns) / 1e6; }
 
@@ -47,9 +48,25 @@ void FrameMeter::toggle() {
 int FrameMeter::luaKb() const { return lua_ ? lua_getgccount(lua_) : -1; }
 
 void FrameMeter::mark(Phase p, std::uint64_t nowNs) {
-  if (!shown_) return;
   marks_[p] = nowNs;
+  if (!shown_) return;
   luaAt_[p] = luaKb();
+}
+
+// Up to the end of the present: the wait of a backgrounded window after it is no stall.
+void FrameMeter::checkStall() const {
+  if (!marks_[kPresent]) return;
+  const double total = ms(marks_[kPresent] - frameStart_);
+  if (total < kStallMs) return;
+  char line[256];
+  int n = std::snprintf(line, sizeof line, "[stall] a frame took %.0f ms:", total);
+  std::uint64_t prev = frameStart_;
+  for (int p = 0; p < kPhases; ++p) {
+    if (!marks_[p]) continue;
+    n += std::snprintf(line + n, sizeof line - n, " %s %.0f", kPhaseNames[p], ms(marks_[p] - prev));
+    prev = marks_[p];
+  }
+  diag::out("%s\n", line);
 }
 
 void FrameMeter::checkSlow(std::uint64_t nowNs) {
@@ -93,6 +110,7 @@ void FrameMeter::checkSlow(std::uint64_t nowNs) {
 }
 
 void FrameMeter::frameStart(std::uint64_t nowNs) {
+  if (stallLog_ && frameStart_) checkStall();
   if (shown_ && frameStart_) checkSlow(nowNs);
   frameStart_ = nowNs;
   for (auto& m : marks_) m = 0;

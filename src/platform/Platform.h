@@ -23,6 +23,9 @@ class Platform {
   std::string error_;
 };
 
+// The operating system and, on macOS, its version: "macOS 26.3.1".
+std::string systemName();
+
 // A modal warning box (works before the window exists). Best effort: returns quietly if none can be shown.
 void showWarning(const std::string& title, const std::string& text);
 

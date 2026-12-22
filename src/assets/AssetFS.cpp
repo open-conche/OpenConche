@@ -2,15 +2,19 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 
+#include "app/Diagnostics.h"
 #include "platform/PathUtil.h"
 #include "platform/UserDir.h"
 
 namespace choco::assets {
 
 namespace fs = std::filesystem;
+
+constexpr long long kSlowReadMs = 100;
 
 namespace {
 
@@ -169,6 +173,15 @@ std::optional<std::string> AssetFS::resolve(std::string_view path) const {
 }
 
 std::optional<Bytes> AssetFS::readFile(std::string_view path) const {
+  const auto start = std::chrono::steady_clock::now();
+  auto bytes = readUntimed(path);
+  const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+  if (took >= kSlowReadMs)
+    diag::logLine("[io] slow read: " + std::string(path) + " took " + std::to_string(took) + " ms");
+  return bytes;
+}
+
+std::optional<Bytes> AssetFS::readUntimed(std::string_view path) const {
   const std::string key = normalize(path);
   if (key.empty()) return std::nullopt;
   bool special = false;

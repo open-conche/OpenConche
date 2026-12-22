@@ -120,6 +120,7 @@ class Window : public InputInjector {
   // Returns when an event is waiting for pollEvents, or after `ms`.
   void waitForEvent(int ms);
   bool minimized() const;
+  const char* rendererName() const;  // SDL's name for the render driver in use ("metal", "direct3d11", ...)
   // False if the platform refused the change (the state is then unchanged).
   bool toggleFullscreen();
   // Text input (the OS keyboard, IME and typed-character events) is on only while a text field has the focus. The area

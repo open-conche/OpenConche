@@ -10,6 +10,11 @@
 #include "games/choc3/ContentLoaders.h"
 #include "assets/Xml.h"
 #include "platform/UserDir.h"
+#include <iterator>
+#include <memory>
+#include <thread>
+#include "app/Diagnostics.h"
+#include "assets/AssetSource.h"
 
 using namespace choco::assets;
 namespace fs = std::filesystem;
@@ -357,4 +362,31 @@ TEST_CASE("Reforged data: loading everything Main touches is fast") {
   MESSAGE("index + all Main data: " << ms << " ms");
   CHECK(!ing.empty());
   CHECK(ms < 1000.0);
+}
+
+namespace {
+struct SlowSource final : choco::assets::AssetSource {
+  void list(std::vector<std::string>& out) const override { out = {"slow.lua", "fast.lua"}; }
+  std::optional<choco::assets::Bytes> read(const std::string& rel) const override {
+    if (rel == "slow.lua") std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    return choco::assets::Bytes(3);
+  }
+};
+}  // namespace
+
+TEST_CASE("AssetFS logs a slow read by name") {
+  const auto log = std::filesystem::temp_directory_path() / "openconche_slow_read_test.log";
+  std::string error;
+  REQUIRE(choco::diag::openLog(log.string(), error));
+  choco::assets::AssetFS assets("", "");
+  assets.addSource(std::make_unique<SlowSource>());
+  CHECK(assets.readFile("fast.lua")->size() == 3);
+  CHECK(assets.readFile("slow.lua")->size() == 3);
+  choco::diag::closeLog();
+  std::ifstream in(log);
+  const std::string text((std::istreambuf_iterator<char>(in)), {});
+  in.close();
+  std::filesystem::remove(log);
+  CHECK(text.find("[io] slow read: slow.lua took ") != std::string::npos);
+  CHECK(text.find("fast.lua") == std::string::npos);
 }

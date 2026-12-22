@@ -505,6 +505,10 @@ int Session::setup() {
   diag::out("[display] %s, scale %g, logical %dx%d\n",
             o.headless ? "headless" : "windowed", window->scale(),
             platform::kLogicalWidth, platform::kLogicalHeight);
+  if (!o.headless)
+    diag::out("[system] openconche %s, %s, renderer %s\n", CHOCO_VERSION,
+              platform::systemName().c_str(), window->rendererName());
+  meter.setStallLog(!o.headless);
   std::fflush(stdout);
 
   renderer.emplace(*window);
