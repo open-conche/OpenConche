@@ -56,8 +56,10 @@ constexpr const char *kSwitchKey =
          // such chord; the platform's injectKey names are case-insensitive, the EVENT's key is what SDL returns)
 constexpr const char *kFpsKey = "F"; // with Ctrl/Cmd+Shift: the frame-rate overlay (no game reads the chord)
 constexpr double kHeadlessFrameMs = 1000.0 / 60.0;
+#ifndef __EMSCRIPTEN__
 constexpr int kBackgroundFrameMs = 33; // the longest wait between frames without the focus
 constexpr int kMinimizedFrameMs = 250; // ... and with the window minimised, where nobody sees them
+#endif
 // The game switcher (the badge, the chord, the finder's dialogs) is a desktop feature: the web page is one game,
 // chosen on the site's index page (packaging/web/index.html), and it has no folder dialog or games list.
 #ifdef __EMSCRIPTEN__
