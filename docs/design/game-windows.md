@@ -236,7 +236,7 @@ owns the `LedgerHost`.
 | `RealUpdateLedger(mode, data)` | LG 2 table, on `ledger.get()` |
 | `SetLedgerQuestIndicator(mode)` | LG 2.2 |
 | `AnimateProduction()` | each dropper's clock := 0 (LG 2.3) |
-| `StartMovie` / `IsMoviePlaying` / `StopMovie` | `false` (log once) / `false` / no-op (LG 7.4); movies are not played |
+| `StartMovie` / `IsMoviePlaying` / `StopMovie` | `false` (a non-empty path is logged once) / `false` / no-op (LG 7.4); movies are not played, `host.lua` skips and logs them |
 | `SubmitToServer(...)` | logs once, then `runString("SwitchModes(false)")` (LG 8.3); offline |
 | `GetLuaServerSubmitSetupVars(b)` | the offline string of LG 8.3, with names escaped |
 | `PrepareGame(bet)` / `SelectPrize(i, final)` | the crates game (LG 10.1): `CratesGame` in `src/games/common/Crates.*`, natives in `CratesNatives.cpp` |

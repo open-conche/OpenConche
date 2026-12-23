@@ -1,7 +1,7 @@
 """Runs the real Reforged ui/mainloop.lua headless for 120 frames.
 
 Main reaches the main menu and then idles in DoMainWindow, so the frame loop stays alive. The window and content
-natives are real now; the unimplemented file lists what is still a stub (SoundEvent, StartMovie ...)."""
+natives are real; the unimplemented file lists what is still a stub, and may be empty."""
 import argparse, os, re, subprocess, sys
 
 ap = argparse.ArgumentParser()
@@ -31,13 +31,15 @@ if "[engine-error]" in r.stdout or "[native-error]" in r.stdout:
     errors.append("engine or native error in the log:\n" + r.stdout[-800:])
 if "[script] seed 1" not in r.stdout:
     errors.append("headless runs must default to seed 1")
+if "[debug] movie skipped: splash/playfirst_animated_logo.swf" not in r.stdout:
+    errors.append("the skipped logo movie was not logged")
 if not os.path.exists(unimpl):
     errors.append("--log-unimplemented file was not written")
 else:
     text = open(unimpl).read()
     names = {line.split("\t")[0] for line in text.splitlines()}
-    if not names & {"SoundEvent", "StartMovie"}:
-        errors.append("unimplemented file should list SoundEvent or StartMovie, got: %s" % sorted(names))
+    if "StartMovie" in names:
+        errors.append("an image-only splash (empty movie path) must not count as an unimplemented StartMovie")
     if names & {"GenericCreate", "PushModal", "LoadIngredients"}:
         errors.append("window and content natives should be real, but the stub ran: %s" % sorted(names))
     for line in text.splitlines():

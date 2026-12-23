@@ -44,10 +44,11 @@ void nativeAnimateProduction(ScriptContext& ctx) {
   if (auto* l = ledgerOf(ctx)) l->animateProduction();
 }
 
-// ---- movies: skipped, so DisplaySplash shows the still image ----
+// ---- movies: Flash files, not played. host.lua skips a DisplaySplash that names one, so what normally arrives here is
+// the empty path of an image-only splash; false is the original's answer to that too, hence no log line. ----
 
 bool nativeStartMovie(ScriptContext& ctx, std::string path, std::optional<bool>, std::optional<bool>) {
-  if (ctx.stubs.hit("StartMovie")) ctx.log.write("[unimplemented] StartMovie (movies are not played; '" + path + "' is skipped)");
+  if (!path.empty() && ctx.stubs.hit("StartMovie")) ctx.log.write("[unimplemented] StartMovie (movies are not played; '" + path + "' is skipped)");
   return false;
 }
 

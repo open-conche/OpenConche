@@ -196,7 +196,8 @@ the app directly, without going through `SDL_EVENT_QUIT`; otherwise it would ope
 6. Load `lua/prelude.lua` and `lua/host.lua`, both embedded into the binary at build time (`cmake/EmbedLua.cmake`) so
    `--assets` holds only game data. The prelude is the original's script layer reconstructed with its function and
    parameter names. `host.lua` has `DumpTable` and the one deliberate change to the prelude: a `DisplaySplash` wrapper
-   that returns at once when `splashMovie ~= ""`. That skips the three logos and still shows
+   that returns at once when `splashMovie ~= ""`. That skips the logos and the intro (logged as
+   `[debug] movie skipped: <path>`) and still shows
    `DisplaySplash("", "image/title_background", 1)`.
 7. Read `settings.xml` into `Config` and `strings.xml` into the string table. `hiscorelocal` is set to `1` (a `--config`
    value still wins): there is no online play, so the high-score screen is the local one. Set the constants

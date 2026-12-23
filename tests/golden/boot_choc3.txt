@@ -181,7 +181,7 @@ DebugOut	function	2	DebugOut
 DeleteUser	function	2	DeleteUser
 DestroyWindow	function	2	DestroyWindow
 DisplayDialog	function	0	
-DisplaySplash	function	1	
+DisplaySplash	function	2	
 DistributeX	function	0	
 DistributeY	function	0	
 DoDialogCommand	function	0	

@@ -36,11 +36,14 @@ function DumpTable(t, indent)
 	end
 end
 
--- The one deliberate change to the prelude: movie splashes (the three logos) are skipped. A splash with only a
+-- The one deliberate change to the prelude: movie splashes (the logos and the intro) are skipped, with a log line. The
+-- movies are Flash files, which the engine does not play. A splash with only a
 -- graphic, such as DisplaySplash("", "image/title_background", 1), still runs.
 local PreludeDisplaySplash = DisplaySplash
+local EngineDebugOut = DebugOut -- the game may redefine the global
 function DisplaySplash(splashMovie, splashGraphic, time)
 	if splashMovie ~= nil and splashMovie ~= "" then
+		EngineDebugOut("movie skipped: " .. tostring(splashMovie))
 		return
 	end
 	return PreludeDisplaySplash(splashMovie, splashGraphic, time)

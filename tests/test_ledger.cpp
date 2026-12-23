@@ -541,7 +541,7 @@ TEST_CASE("natives: movies are skipped") {
   CHECK(f.getString("a") == "false");
   CHECK(f.getString("b") == "false");
   CHECK(f.getString("c") == "false");
-  CHECK(f.stubs.count("StartMovie") == 2);
+  CHECK(f.stubs.count("StartMovie") == 1);  // the empty path is not a stubbed call
   CHECK(f.log.count("[unimplemented] StartMovie") == 1);
 }
 

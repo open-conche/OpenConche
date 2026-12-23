@@ -160,7 +160,8 @@ TEST_CASE("host: movie splashes are skipped, image splashes still run") {
   CHECK(e.getString("gDone") == "true");
   CHECK(e.host.mainReturned());
   CHECK(e.host.luaErrorCount() == 0);
-  CHECK(e.stubs.count("StartMovie") == 1);  // only the graphic-only splash asked for a movie
+  CHECK(e.log.contains("[debug] movie skipped: splash/logo.swf"));
+  CHECK(e.stubs.count("StartMovie") == 0);  // the image-only splash passes an empty path, which is not a stubbed call
 }
 
 TEST_CASE("host: a timeout resumes Main with nothing") {
