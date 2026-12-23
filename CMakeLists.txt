@@ -18,9 +18,6 @@ if(CHOCO_RELEASE)
 endif()
 
 project(chocolatier_engine VERSION 1.4 LANGUAGES C CXX)
-if(APPLE)
-  enable_language(OBJCXX)  # src/platform/MacClick.mm
-endif()
 
 # Visual Studio generators compile one file at a time per project unless /MP is set (/m only parallelises across projects).
 if(MSVC)
@@ -343,10 +340,6 @@ include(src/games/greatcc/module.cmake)
 add_library(choco_core STATIC ${CHOCO_ENGINE_SOURCES} ${CHOCO_COMMON_SOURCES} ${CHOCO_GAME_SOURCES})
 target_compile_definitions(choco_core PUBLIC ${CHOCO_GAME_DEFS})
 target_include_directories(choco_core PUBLIC src)
-if(APPLE)
-  target_sources(choco_core PRIVATE src/platform/MacClick.mm)
-  target_link_libraries(choco_core PUBLIC "-framework AppKit")
-endif()
 target_include_directories(choco_core SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 target_link_libraries(choco_core PUBLIC SDL3::SDL3-static pugixml-static lua50 stb_vorbis)
 target_compile_definitions(choco_core PRIVATE CHOCO_VERSION="${PROJECT_VERSION}")  # --version, app/Args.cpp

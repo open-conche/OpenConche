@@ -211,8 +211,6 @@ If the game stops responding (a frozen map, a dialog that never closes), run it 
 
     openconche.exe --scale 2 --log openconche.log
 
-- On macOS a click posted by an automation tool (real pointer elsewhere, no physical button down) is delivered where the tool
-  aimed it: `clickFilter` in `src/platform/Window.cpp`.
 - `--log-input` additionally logs `[input] mouse-move` lines to the log file; by default only mouse down/up, key and text events are logged (a play session otherwise writes ~13,000 motion lines).
 - `--log <file>` writes every line the engine logs (`[lua-error]`, `[unimplemented]`, `[input]` (never on the console), `DebugOut` from Lua, script
   driver output, `[travel]` lines) to the file as well as to the console. Each line starts with `[+<ms>ms]`, the milliseconds
