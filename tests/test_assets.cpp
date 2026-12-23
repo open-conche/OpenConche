@@ -1,9 +1,14 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <mutex>
+#include <vector>
 
 #include "assets/AssetFS.h"
 #include "assets/Content.h"
@@ -389,4 +394,222 @@ TEST_CASE("AssetFS logs a slow read by name") {
   std::filesystem::remove(log);
   CHECK(text.find("[io] slow read: slow.lua took ") != std::string::npos);
   CHECK(text.find("fast.lua") == std::string::npos);
+}
+
+namespace {
+
+Bytes toBytes(const std::string& s) {
+  Bytes b;
+  for (char c : s) b.push_back(static_cast<std::byte>(c));
+  return b;
+}
+
+// Serves each name as its own contents and counts the reads per name. A read of "block.txt" waits for release(), for
+// at most 5 s.
+struct CountingSource final : AssetSource {
+  std::vector<std::string> names;
+  bool memory = false;
+  mutable std::mutex m;
+  mutable std::condition_variable cv;
+  mutable std::map<std::string, int> counts;
+  mutable int failures = 0;  // this many reads return nullopt first
+  mutable bool entered = false, released = false, timedOut = false;
+
+  explicit CountingSource(std::vector<std::string> n) : names(std::move(n)) {}
+  void list(std::vector<std::string>& out) const override { out = names; }
+  bool inMemory() const override { return memory; }
+  std::optional<Bytes> read(const std::string& rel) const override {
+    std::unique_lock<std::mutex> lock(m);
+    ++counts[rel];
+    if (failures > 0) {
+      --failures;
+      return std::nullopt;
+    }
+    if (rel == "block.txt") {
+      entered = true;
+      cv.notify_all();
+      if (!cv.wait_for(lock, std::chrono::seconds(5), [&] { return released; })) timedOut = true;
+    }
+    return toBytes(rel);
+  }
+  int count(const std::string& rel) const {
+    const std::lock_guard<std::mutex> lock(m);
+    return counts[rel];
+  }
+};
+
+struct CountingFS {
+  AssetFS fs{"", ""};  // a root that does not exist: the fake is the only source
+  CountingSource* source = nullptr;
+  explicit CountingFS(std::vector<std::string> names) {
+    auto s = std::make_unique<CountingSource>(std::move(names));
+    source = s.get();
+    fs.addSource(std::move(s));
+  }
+};
+
+}  // namespace
+
+TEST_CASE("AssetFS file cache: later reads do not reach the source") {
+  CountingFS c({"UI/Main.lua"});
+  c.fs.enableFileCache();
+  const Bytes want = toBytes("UI/Main.lua");
+  CHECK(c.fs.readFile("ui/main.lua") == want);
+  CHECK(c.fs.readFile("UI\\MAIN.LUA") == want);
+  CHECK(c.fs.readFile("./ui//main.lua") == want);
+  CHECK(c.fs.readFile("::assets/ui/main.lua") == want);  // the fallback shares the entry
+  CHECK(c.fs.readText("ui/main.lua") == "UI/Main.lua");
+  CHECK(c.source->count("UI/Main.lua") == 1);
+  const auto stats = c.fs.fileCacheStats();
+  CHECK(stats.on);
+  CHECK(stats.files == 1);
+  CHECK(stats.bytes == want.size());
+  CHECK(stats.reads == 1);
+}
+
+TEST_CASE("AssetFS file cache is off by default") {
+  CountingFS c({"a.txt"});
+  CHECK(c.fs.readFile("a.txt") == toBytes("a.txt"));
+  CHECK(c.fs.readFile("a.txt") == toBytes("a.txt"));
+  CHECK(c.source->count("a.txt") == 2);
+  const auto stats = c.fs.fileCacheStats();
+  CHECK_FALSE(stats.on);
+  CHECK(stats.files == 0);
+  CHECK(stats.bytes == 0);
+  CHECK(stats.reads == 2);
+}
+
+TEST_CASE("AssetFS file cache does not keep a failed read") {
+  CountingFS c({"a.txt"});
+  c.fs.enableFileCache();
+  c.source->failures = 1;
+  CHECK_FALSE(c.fs.readFile("a.txt").has_value());
+  CHECK(c.fs.fileCacheStats().files == 0);
+  CHECK(c.fs.readFile("a.txt") == toBytes("a.txt"));
+  CHECK(c.fs.readFile("a.txt") == toBytes("a.txt"));
+  CHECK(c.source->count("a.txt") == 2);
+  CHECK(c.fs.fileCacheStats().reads == 2);
+}
+
+TEST_CASE("AssetFS readFileUncached bypasses the file cache") {
+  CountingFS c({"a.txt"});
+  c.fs.enableFileCache();
+  CHECK(c.fs.readFileUncached("a.txt") == toBytes("a.txt"));
+  CHECK(c.fs.readFileUncached("a.txt") == toBytes("a.txt"));
+  CHECK(c.source->count("a.txt") == 2);
+  CHECK(c.fs.fileCacheStats().files == 0);
+  CHECK(c.fs.fileCacheStats().reads == 0);
+  CHECK(c.fs.readFile("a.txt") == toBytes("a.txt"));
+  CHECK(c.fs.readFileUncached("a.txt") == toBytes("a.txt"));  // does not look in the cache either
+  CHECK(c.source->count("a.txt") == 4);
+  CHECK_FALSE(c.fs.readFileUncached("nope").has_value());
+}
+
+TEST_CASE("AssetFS file cache leaves in-memory sources, user: and :: files alone") {
+  CountingFS c({"a.txt"});
+  c.source->memory = true;
+  c.fs.enableFileCache();
+  CHECK(c.fs.readFile("a.txt") == toBytes("a.txt"));
+  CHECK(c.fs.readFile("a.txt") == toBytes("a.txt"));
+  CHECK(c.source->count("a.txt") == 2);
+
+  const fs::path dir = makeTemp("cache_special");
+  put(dir / "real.txt", "one");
+  c.fs.setUserRoot(u8(dir));
+  const std::string real = "::" + u8(dir / "real.txt");
+  CHECK(c.fs.readText("user:real.txt") == "one");
+  CHECK(c.fs.readText(real) == "one");
+  put(dir / "real.txt", "two");
+  CHECK(c.fs.readText("user:real.txt") == "two");
+  CHECK(c.fs.readText(real) == "two");
+
+  const auto stats = c.fs.fileCacheStats();
+  CHECK(stats.files == 0);
+  CHECK(stats.reads == 0);
+}
+
+TEST_CASE("AssetSource inMemory") {
+  std::string error;
+  Bytes empty = toBytes(std::string("PFPK\0\0\0\0", 8));
+  const fs::path dir = makeTemp("inmemory");
+  put(dir / "empty.pfp", std::string("PFPK\0\0\0\0", 8));
+  const auto held = PfpSource::fromBytes(std::move(empty), error);
+  const auto lazy = PfpSource::openIndexOnly(dir / "empty.pfp", error);
+  REQUIRE(held);
+  REQUIRE(lazy);
+  CHECK(held->inMemory());
+  CHECK_FALSE(lazy->inMemory());
+  CHECK_FALSE(DirectorySource(u8(dir)).inMemory());
+}
+
+TEST_CASE("AssetFS file cache serves a file that has gone from disk") {
+  const fs::path root = makeTemp("cache_delete");
+  put(root / "a.txt", "kept");
+  AssetFS a(u8(root), "");
+  REQUIRE(a.ok());
+  a.enableFileCache();
+  CHECK(a.readText("a.txt") == "kept");
+  REQUIRE(fs::remove(root / "a.txt"));
+  CHECK(a.readText("a.txt") == "kept");
+}
+
+TEST_CASE("AssetFS file cache holds no lock while a source is read") {
+  CountingFS c({"block.txt", "cached.txt", "other.txt"});
+  c.fs.enableFileCache();
+  CHECK(c.fs.readFile("cached.txt") == toBytes("cached.txt"));
+  std::optional<Bytes> blocked;
+  std::thread reader([&] { blocked = c.fs.readFile("block.txt"); });
+  {
+    std::unique_lock<std::mutex> lock(c.source->m);
+    CHECK(c.source->cv.wait_for(lock, std::chrono::seconds(5), [&] { return c.source->entered; }));
+  }
+  CHECK(c.fs.readFile("other.txt") == toBytes("other.txt"));
+  CHECK(c.fs.readFile("cached.txt") == toBytes("cached.txt"));
+  {
+    const std::lock_guard<std::mutex> lock(c.source->m);
+    c.source->released = true;
+  }
+  c.source->cv.notify_all();
+  reader.join();
+  CHECK_FALSE(c.source->timedOut);
+  CHECK(blocked == toBytes("block.txt"));
+}
+
+TEST_CASE("AssetFS file cache with many reading threads") {
+  const std::vector<std::string> names = {"a.txt", "b.txt", "c.txt", "d.txt"};
+  CountingFS c(names);
+  c.fs.enableFileCache();
+  std::atomic<int> wrong{0};
+  std::vector<std::thread> threads;
+  for (int t = 0; t < 8; ++t)
+    threads.emplace_back([&] {
+      for (int i = 0; i < 200; ++i) {
+        const std::string& name = names[static_cast<std::size_t>(i) % names.size()];
+        if (c.fs.readFile(name) != toBytes(name)) ++wrong;
+      }
+    });
+  for (auto& t : threads) t.join();
+  CHECK(wrong == 0);
+  const auto stats = c.fs.fileCacheStats();
+  CHECK(stats.files == names.size());
+  CHECK(stats.bytes == 20);
+}
+
+TEST_CASE("AssetFS file cache logs a slow read once") {
+  const auto log = fs::temp_directory_path() / "openconche_slow_cache_test.log";
+  std::string error;
+  REQUIRE(choco::diag::openLog(log.string(), error));
+  AssetFS assets("", "");
+  assets.addSource(std::make_unique<SlowSource>());
+  assets.enableFileCache();
+  CHECK(assets.readFile("slow.lua")->size() == 3);
+  CHECK(assets.readFile("slow.lua")->size() == 3);
+  choco::diag::closeLog();
+  std::ifstream in(log);
+  const std::string text((std::istreambuf_iterator<char>(in)), {});
+  in.close();
+  fs::remove(log);
+  const auto first = text.find("[io] slow read: slow.lua took ");
+  CHECK(first != std::string::npos);
+  CHECK(text.find("[io] slow read", first + 1) == std::string::npos);
 }

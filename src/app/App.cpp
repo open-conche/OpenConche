@@ -433,6 +433,10 @@ int Session::setup() {
         platform::showErrorIfNoConsole("OpenConche", assetFs->error());
       return 2;
     }
+#ifndef __EMSCRIPTEN__  // the web build's data package is in memory already
+    if (o.fileCache)
+      assetFs->enableFileCache();
+#endif
     // The game decides the default user folder, so it is detected from the
     // mounted assets first (nothing touches user: before the first write).
     std::string gameWhy;
@@ -445,6 +449,10 @@ int Session::setup() {
     }
     diag::out("[assets] %s (%zu files), user dir %s\n", o.assetsDir.c_str(),
               assetFs->fileCount(), o.userDir.c_str());
+#ifndef __EMSCRIPTEN__
+    diag::out(o.fileCache ? "[io] loose files are kept in memory after the first read (--no-file-cache rereads them)\n"
+                          : "[io] file cache off (--no-file-cache)\n");
+#endif
     std::fflush(stdout);
     // The folder is not a game: the registry's last-resort fallback claims it for a module whose mainloop is
     // absent. Automated runs and the explicit scene fixtures keep running (the headless test bed: check_scene,
@@ -584,7 +592,7 @@ int Session::setup() {
     audioSvc = std::make_unique<audio::Audio>(
         [fs = assetFs.get()](const std::string &path)
             -> std::optional<std::vector<std::uint8_t>> {
-          auto bytes = fs->readFile(path);
+          auto bytes = fs->readFileUncached(path);  // SoundCache keeps sounds itself
           if (!bytes)
             return std::nullopt;
           const auto *p = reinterpret_cast<const std::uint8_t *>(bytes->data());

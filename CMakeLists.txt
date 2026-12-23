@@ -952,6 +952,11 @@ if(Python3_Interpreter_FOUND)
               --openconche $<TARGET_FILE:openconche>
               --assets ${CMAKE_CURRENT_SOURCE_DIR}/Chocolatier-Decadence-Reforged/assets
               --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/ledger)
+    add_test(NAME reforged_file_cache
+      COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_file_cache.py
+              --openconche $<TARGET_FILE:openconche>
+              --assets ${CMAKE_CURRENT_SOURCE_DIR}/Chocolatier-Decadence-Reforged/assets
+              --workdir ${CMAKE_CURRENT_BINARY_DIR}/test_out/file_cache)
     add_test(NAME reforged_endtoend
       COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_endtoend.py
               --openconche $<TARGET_FILE:openconche>

@@ -62,7 +62,7 @@ JPEG only, from nothings/stb commit 31c1ad37456438565541f4919958214b6e762fb4) de
     build/openconche [--assets dir | --no-assets] [--userdir dir, required for automated runs] [--scale 1..8] [--fullscreen] [--headless]
                 [--display-size WxH] [--script file] [--screenshot path] [--log-unimplemented file] [--frames n]
                 [--dump-windows] [--config key=value] [--log file] [--log-input] [--cheatmode] [--run file.lua]
-                [--import-prefs prefs.dat [--import-into-default]]
+                [--import-prefs prefs.dat [--import-into-default]] [--no-file-cache]
 
 - `--scale n` (1 to 8, fractions allowed: `--scale 1.5` is 1200x900, `--scale 2` is 1600x1200) sets the window size at start; if it plus the window frame does not fit the usable desktop the next whole number down that fits is used and logged.
   The window is resizable (minimum 800x600) and the 800x600 picture is letterboxed to whatever size it gets and text is rasterised again at the
@@ -73,6 +73,10 @@ JPEG only, from nothings/stb commit 31c1ad37456438565541f4919958214b6e762fb4) de
   output size (800x600 at scale 1, 1600x1200 at scale 2) and is not hidden. Fullscreen (`--fullscreen`, F11, Alt+Enter) is
   emulated by resizing that window to `--display-size WxH` (default 2560x1440). Time is simulated at 1/60 s per frame.
 - The letterbox bars are black; only the 800x600 logical area is cleared to the scene background.
+- Each loose game file is kept in memory after its first read, for the rest of the run: later reads touch no disk, so an
+  edit made while the game runs is not seen. `--no-file-cache` reads from disk every time (`--cheatmode` does not imply
+  it). The log says which after the `[assets]` line. Not used for `user:` files, existing `::` paths, `assets.pfp`
+  entries, sounds and fonts (which the engine keeps itself) or in the web build (`docs/design/file-cache.md`).
 - `--screenshot path` writes a PNG of the last frame and quits: after the script when `--script` is given, after frame n
   with `--frames n`, otherwise after the first frame. PNGs are the full output including bars.
 - `--frames n` quits after n frames.
@@ -151,6 +155,11 @@ To reach a screen without playing through its unlocks, start the real windowed g
 
     build/openconche --cheatmode                                  # same as --config cheatmode=1
     build/openconche --cheatmode --run tools/playtest/casino.lua
+
+To edit the game's files while playing add `--no-file-cache`, also with `--cheatmode`: without it a script or a string
+table that was read once is served from memory, so the toolbar's Reload Current Port and string reload run the old text.
+The flag gives a fresh read whenever the game asks for a file, nothing more: pictures still on screen, fonts and sounds
+keep their loaded copy, and a file added after the start is not found until a restart.
 
 `--cheatmode` sets the Playground SDK's `cheatmode` setting, which each game reads its own way: Chocolatier 3 as `CheckConfig("dev")` (vanilla's `dev/dev_menu.lua` and Reforged's `ui/debug.lua` are both gated on it), Chocolatier 1 as `UtilCheckCheatMode()` (`gCheatsEnabled`: the main menu's Toggle Medals and Delete All Players buttons and the port's `ui/cheatbar.lua`); Chocolatier 2's scripts never ask; The Great Chocolate Chase reads it as `IsEnabled(kCheatMode)`, which enables the Cheats buttons of its map and level screens, and its `DoCheatGame` / `DoCheatMap` natives refuse (logged, answer `Invalid Cheat`) without it. The game's developer keys need no setting except Ctrl+D: Ctrl+C in a level opens its console (`setvalue`, `setpos`, `addminutes`, `getupgrade` ... see `docs/re/greatcc-debug-tools.md`), Ctrl+S / Ctrl+T on a level or the world map overlay the mouse position and sprite or the texture list, `--config zones_debug=1` draws the zone points and `--config game_debug=1` shows the level's Debug button; Ctrl+D on the main menu acquires every achievement and works only with `--cheatmode` (an engine addition, logged as `MainDebug`); the Cheats dialog's Choose Achievements window needs `--cheatmode`. In Chocolatier 3 it shows the toolbar along the top of the port and map views (and marks the campaign unranked, which is fine for testing):
 `Q:<quest>` (quests), Inventory, Ingredients and Recipes (click an entry to unlock or lock it; Unlock All), Ports (click a port, then
@@ -232,7 +241,7 @@ If the game stops responding (a frozen map, a dialog that never closes), run it 
   `MAIN IS DEAD`. After that nothing in the UI reacts; the clock and the window tree still draw.
 - The report also shows `foreground=`. Without the focus a windowed game runs at about 30 frames a second, with its sound paused.
 - Windowed runs log `[system]` (engine version, OS, render driver) at the start, and `[stall]` for any frame of 250 ms or more, with
-  the time of each phase (see `[slow]` below), overlay or not. `[io] slow read` names a file that took 100 ms or more to read.
+  the time of each phase (see `[slow]` below), overlay or not. `[io] slow read` names a file that took 100 ms or more to read; with the file cache on (see Run) a file normally logs it once per run, and `--no-file-cache` logs every slow read. The report's `file cache:` line counts the files held and the disk reads (sounds and fonts not counted).
 - If the log file cannot be opened the game still starts, prints the reason to stderr and shows a message box.
 - Scripted runs use the `diag` command for the same report (`--headless --userdir scratch --script s.txt --log out.log`).
 

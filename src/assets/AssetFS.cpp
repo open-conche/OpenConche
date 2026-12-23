@@ -172,29 +172,61 @@ std::optional<std::string> AssetFS::resolve(std::string_view path) const {
   return std::nullopt;
 }
 
-std::optional<Bytes> AssetFS::readFile(std::string_view path) const {
+std::optional<Bytes> AssetFS::readFile(std::string_view path) const { return readTimed(path, true); }
+
+std::optional<Bytes> AssetFS::readFileUncached(std::string_view path) const { return readTimed(path, false); }
+
+std::optional<Bytes> AssetFS::readTimed(std::string_view path, bool cached) const {
   const auto start = std::chrono::steady_clock::now();
-  auto bytes = readUntimed(path);
+  auto bytes = readUntimed(path, cached);
   const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
   if (took >= kSlowReadMs)
     diag::logLine("[io] slow read: " + std::string(path) + " took " + std::to_string(took) + " ms");
   return bytes;
 }
 
-std::optional<Bytes> AssetFS::readUntimed(std::string_view path) const {
+std::optional<Bytes> AssetFS::readUntimed(std::string_view path, bool cached) const {
   const std::string key = normalize(path);
   if (key.empty()) return std::nullopt;
   bool special = false;
   const fs::path disk = diskPath(path, special);
   if (special) {
     if (!disk.empty()) return readWholeFile(disk);
-    if (startsWith(key, "::assets/")) {
-      if (const Entry* e = find(key.substr(9))) return sources_[e->source]->read(e->rel);
-    }
+    if (startsWith(key, "::assets/")) return readIndexed(key.substr(9), cached);
     return std::nullopt;
   }
+  return readIndexed(key, cached);
+}
+
+std::optional<Bytes> AssetFS::readIndexed(const std::string& key, bool cached) const {
   const Entry* e = find(key);
-  return e ? sources_[e->source]->read(e->rel) : std::nullopt;
+  if (!e) return std::nullopt;
+  const AssetSource& source = *sources_[e->source];
+  if (!cached || source.inMemory()) return source.read(e->rel);
+
+  const Bytes* hit = nullptr;
+  {
+    const std::lock_guard<std::mutex> lock(cacheMutex_);
+    if (cacheOn_) {
+      if (const auto it = cache_.find(key); it != cache_.end()) hit = &it->second;
+    }
+    if (!hit) ++reads_;
+  }
+  if (hit) return *hit;  // copied unlocked: an entry stays where it is
+
+  auto bytes = source.read(e->rel);
+  if (bytes && cacheOn_) {
+    const std::lock_guard<std::mutex> lock(cacheMutex_);
+    cache_.emplace(key, *bytes);  // if another thread got there first, its entry stays
+  }
+  return bytes;
+}
+
+AssetFS::FileCacheStats AssetFS::fileCacheStats() const {
+  const std::lock_guard<std::mutex> lock(cacheMutex_);
+  FileCacheStats stats{cacheOn_, cache_.size(), 0, reads_};
+  for (const auto& [key, bytes] : cache_) stats.bytes += bytes.size();
+  return stats;
 }
 
 std::optional<std::string> AssetFS::readText(std::string_view path) const {

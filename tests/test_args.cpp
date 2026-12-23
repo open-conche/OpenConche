@@ -79,6 +79,16 @@ TEST_CASE("bad input is rejected") {
   CHECK_FALSE(parseArgs({"--script"}).ok());
 }
 
+TEST_CASE("--no-file-cache") {
+  CHECK(parseArgs({}).options.fileCache);
+  CHECK(parseArgs({"--cheatmode"}).options.fileCache);
+  auto r = parseArgs({"--no-file-cache"});
+  REQUIRE(r.ok());
+  CHECK_FALSE(r.options.fileCache);
+  CHECK_FALSE(parseArgs({"--cheatmode", "--no-file-cache"}).options.fileCache);
+  CHECK(choco::app::usageText().find("--no-file-cache") != std::string::npos);
+}
+
 TEST_CASE("display size must be WxH") {
   CHECK_FALSE(parseArgs({"--display-size", "2560"}).ok());
   CHECK_FALSE(parseArgs({"--display-size", "0x600"}).ok());

@@ -457,7 +457,7 @@ std::shared_ptr<const Font> FontCache::get(std::string_view name) {
   std::shared_ptr<const Font> font;
   if (name != "__DEFAULT" && fs_) {
     auto tryLoad = [&](std::string_view path) -> std::shared_ptr<const Font> {
-      auto bytes = fs_->readFile(path);
+      auto bytes = fs_->readFileUncached(path);  // cache_ keeps every font for the run
       if (!bytes) return nullptr;
       std::string err;
       auto f = Font::fromBytes(std::move(*bytes), std::string(path), &err);

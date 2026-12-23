@@ -25,6 +25,8 @@ class AssetSource {
   virtual void list(std::vector<std::string>& out) const = 0;
   // Reads a whole file by one of the paths list() returned.
   virtual std::optional<Bytes> read(const std::string& relPath) const = 0;
+  // True when read() never touches the disk, so there is nothing to gain from caching what it returns.
+  virtual bool inMemory() const { return false; }
 };
 
 // Files under a directory on disk.
@@ -69,6 +71,7 @@ class PfpSource final : public AssetSource {
 
   void list(std::vector<std::string>& out) const override;
   std::optional<Bytes> read(const std::string& relPath) const override;
+  bool inMemory() const override { return lazyPath_.empty(); }
   std::size_t fileCount() const { return entries_.size(); }
 
  private:

@@ -6,6 +6,7 @@
 #include <mutex>
 #include <vector>
 
+#include "assets/AssetFS.h"
 #include "platform/PathUtil.h"
 #include "script/GameModule.h"
 #include "script/ScriptContext.h"
@@ -129,6 +130,10 @@ std::string buildReport(script::ScriptContext* ctx, double platformNowMs, long f
                 static_cast<unsigned long long>(ctx->clock.frame), ctx->wm.nowMs());
   r += buf;
   r += "app: foreground=" + std::to_string(gForeground ? 1 : 0) + "\n";
+  const assets::AssetFS::FileCacheStats cache = ctx->fs.fileCacheStats();
+  std::snprintf(buf, sizeof buf, "file cache: %s, %zu files, %zu KB, %zu disk reads (sounds and fonts not counted)\n",
+                cache.on ? "on" : "off", cache.files, cache.bytes / 1024, cache.reads);
+  r += buf;
 
   if (ctx->host) r += ctx->host->diagnose();
   r += ctx->wm.diagnose();

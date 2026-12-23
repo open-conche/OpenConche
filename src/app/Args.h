@@ -18,6 +18,7 @@ struct Options {
   double scale = 1;
   bool fullscreen = false;
   bool headless = false;
+  bool fileCache = true;  // --no-file-cache: read loose game files from disk every time
   bool vsync = true;  // --no-vsync: present without waiting for the display, to measure the frame rate the engine can reach
   bool fps = false;  // --fps: start with the frame-rate overlay shown (Ctrl/Cmd+Shift+F toggles it)
   std::vector<std::pair<std::string, std::string>> configOverrides;  // --config key=value, over settings.xml

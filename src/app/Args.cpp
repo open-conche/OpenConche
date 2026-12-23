@@ -179,6 +179,7 @@ ParseResult parseArgs(const std::vector<std::string>& args) {
     } else if (a == "--fullscreen") o.fullscreen = true;
     else if (a == "--headless") o.headless = true;
     else if (a == "--fps") o.fps = true;
+    else if (a == "--no-file-cache") o.fileCache = false;
     else if (a == "--no-vsync") o.vsync = false;
     else if (a == "--finder") o.finder = true;
     else if (a == "--add-game") { if (!value(o.addGame)) return r; }
@@ -285,6 +286,8 @@ std::string usageText() {
          "  --fullscreen               borderless desktop fullscreen, 4:3 letterboxed (Alt+Enter, F11 or the OS control toggle it)\n"
          "  --fps                      show the frame-rate overlay (Ctrl+Shift+F, Cmd+Shift+F on a Mac, toggles it)\n"
          "  --no-vsync                 do not wait for the display between frames: with --fps, the frame rate the engine can reach\n"
+         "  --no-file-cache            read loose game files from disk every time instead of keeping them in memory after the\n"
+         "                             first read (for editing game files while playing)\n"
          "  --headless                 no display: dummy video driver, software renderer, simulated 60 Hz clock\n"
          "  --test-scene               also draw the textured, blended and clipped test scene (needs image/checker, quads, white)\n"
          "  --test-text                also draw the font test scene (needs fonts/choco3.mvec and fonts/fertigo.mvec)\n"

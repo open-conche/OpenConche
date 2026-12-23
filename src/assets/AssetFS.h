@@ -5,9 +5,11 @@
 #include <span>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "assets/AssetSource.h"
@@ -56,6 +58,19 @@ class AssetFS {
   std::optional<Bytes> readFile(std::string_view path) const;
   std::optional<std::string> readText(std::string_view path) const;
 
+  // From now on readFile() keeps the bytes of each index file whose source is not inMemory(), and answers later reads
+  // from them without touching the disk. Off by default; call once, before any other thread reads.
+  void enableFileCache() { cacheOn_ = true; }
+  // Like readFile(), but neither looks in the cache nor adds to it: for callers that keep the bytes themselves.
+  std::optional<Bytes> readFileUncached(std::string_view path) const;
+  // files and bytes are what the cache holds; reads counts the readFile() calls that went to a source that is not
+  // inMemory(), with the cache on or off.
+  struct FileCacheStats {
+    bool on;
+    std::size_t files, bytes, reads;
+  };
+  FileCacheStats fileCacheStats() const;
+
   // Exact name if it exists, otherwise base + each extension in order. Returns the resolved path.
   std::optional<std::string> probe(std::string_view base, std::span<const std::string_view> extensions = kAssetExtensions) const;
 
@@ -74,7 +89,10 @@ class AssetFS {
   void setUserRoot(std::string dir) { userDir_ = std::move(dir); }
 
  private:
-  std::optional<Bytes> readUntimed(std::string_view path) const;
+  // `cached` is true for readFile(): use the cache if it is on, and count the read.
+  std::optional<Bytes> readTimed(std::string_view path, bool cached) const;
+  std::optional<Bytes> readUntimed(std::string_view path, bool cached) const;
+  std::optional<Bytes> readIndexed(const std::string& key, bool cached) const;
   struct Entry {
     std::size_t source;
     std::string rel;  // path inside the source, real case
@@ -86,6 +104,11 @@ class AssetFS {
   std::string assetsRoot_, userDir_, error_;
   std::vector<std::unique_ptr<AssetSource>> sources_;
   std::map<std::string, Entry> index_;
+
+  bool cacheOn_ = false;
+  mutable std::mutex cacheMutex_;  // guards the two below; never held while a source is read
+  mutable std::unordered_map<std::string, Bytes> cache_;  // by index key; entries are never replaced or erased
+  mutable std::size_t reads_ = 0;
 };
 
 }  // namespace choco::assets
