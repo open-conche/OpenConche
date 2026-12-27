@@ -323,6 +323,9 @@ void WindowManager::routeKey(const InputEvent& ev) {
   Window* start = window(focus_);
   if (!start || !inTopModal(start, top)) start = top;
 
+  // Before the windows: some consume every key they see. Never while text is being typed.
+  if (keyHook_ && !start->wantsTextInput() && keyHook_(ev.key)) return;
+
   for (Window* w = start; w; w = w->parent()) {
     if (w->onKeyDown(ev.key)) return;
     if (w->isModal()) break;

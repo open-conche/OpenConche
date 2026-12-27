@@ -10,6 +10,7 @@
 #include "gfx/TextureCache.h"
 #include "script/Embedded.h"
 #include "script/Enhancements.h"
+#include "script/KeyActions.h"
 #include "script/ScriptHost.h"
 #include "ui/Input.h"
 #include "ui/WindowManager.h"
@@ -627,5 +628,515 @@ TEST_CASE("enhance: Enhance.hiresFolder reaches the texture cache only from a cl
     script::loadOverlay(probe.ctx, "choc3", script::embeddedEnhanceShared(), "Enhance.hiresFolder = 'items'");
     CHECK(probe.log.contains("[enhancements] on (choc3)"));
     script::shutdownEnhancements(probe.ctx);
+  }
+}
+
+// ---- key bindings (docs/design/keybinds.md) ---------------------------------------------------------------------
+
+namespace {
+
+// Records the keys that reach it, and consumes them all or none.
+struct KeyEater : ui::Window {
+  KeyEater(ui::WindowManager& wm, bool all) : Window(wm), eat(all) { setName("eater"); }
+  bool onKeyDown(const ui::KeyEvent& ev) override {
+    seen += ev.name;
+    return eat;
+  }
+  bool eat;
+  std::string seen;
+};
+
+const char* kBindings =
+    "Enhance.keyButtons = { inventory = { 'btn_inv' }, recipes = { 'recipe' }, quest_log = { 'msgs' },\n"
+    "  map_port = { 'to_map', 'to_port' } }";
+
+// A host with the switch off, over which a test loads its own key table; a modal `mb` on top.
+struct KeyEnv : Env {
+  KeyEnv() : Env(false) { wm.setSoundHook([this](const std::string& f, bool) { sounds.push_back(f); }); }
+  void load(std::string_view gameCode = kBindings) {
+    script::loadOverlay(ctx, "choc3", script::embeddedEnhanceShared(), gameCode);
+    REQUIRE(run("PushModal('mb')") == 0);
+  }
+  // A button that counts its presses in the global g_<name>.
+  void add(const std::string& name, const char* fields = "") {
+    REQUIRE_MESSAGE(run(buttonLua("name = '" + name + "', " + fields + "graphics = " + kPush + ", command = function() g_" + name +
+                                  " = (g_" + name + " or 0) + 1 end")) == 0,
+                    lastError);
+  }
+  double presses(const std::string& name) { return getNumber(("g_" + name).c_str()); }
+  KeyEater& eater(bool all) {
+    auto p = std::make_unique<KeyEater>(wm, all);
+    auto& res = static_cast<KeyEater&>(wm.topModal()->adoptFront(std::move(p)));
+    wm.setFocus(res.id());
+    return res;
+  }
+  void key(ui::KeyEvent ev) {
+    InputEvent e;
+    e.type = InputEvent::Type::Key;
+    e.key = std::move(ev);
+    wm.handleInput(e);
+  }
+  void key(const char* name) { key(ui::KeyEvent{name}); }
+  std::vector<std::string> sounds;
+};
+
+}  // namespace
+
+TEST_CASE("keys: a bound key presses the shown button once, as a click does, and is consumed") {
+  KeyEnv e;
+  e.load();
+  e.add("btn_inv", "sound = 'sfx/click', ");
+  KeyEater& w = e.eater(false);
+  const auto before = e.wm.pendingMessages();
+  e.key("I");
+  CHECK(e.presses("btn_inv") == 1);
+  CHECK(e.sink.commands == 1);
+  CHECK(e.sounds == std::vector<std::string>{"sfx/click"});
+  CHECK(e.wm.pendingMessages() == before + 1);  // kButtonPress only: no kPressAnyKey
+  CHECK(w.seen.empty());
+  CHECK(e.log.contains("[keys] inventory=I recipes=R quest_log=Q map_port=M factory_status=F yes=Y no=N"));
+  CHECK(e.log.contains("[keys] inventory -> btn_inv"));
+}
+
+TEST_CASE("keys: Y and Enter press a popup's yes or accept, N its no or reject") {
+  KeyEnv e;
+  e.load("Enhance.keyButtons = { yes = { 'yes', 'accept' }, no = { 'no', 'reject' } }");
+  e.add("accept");
+  e.add("reject");
+  e.key("Y");
+  e.key("Return");
+  e.key("Keypad Enter");
+  CHECK(e.presses("accept") == 3);
+  e.key("N");
+  CHECK(e.presses("reject") == 1);
+  ui::KeyEvent held{"Return"};
+  held.repeat = true;
+  e.key(held);
+  CHECK(e.presses("accept") == 3);
+}
+
+TEST_CASE("keys: of two candidate buttons the shown one is pressed") {
+  KeyEnv e;
+  e.load();
+  e.add("to_map");
+  e.add("to_port");
+  e.button("to_map")->setShown(false);
+  e.key("M");
+  CHECK(e.presses("to_port") == 1);
+  e.button("to_map")->setShown(true);
+  e.button("to_port")->setShown(false);
+  e.key("M");
+  CHECK(e.presses("to_map") == 1);
+  CHECK(e.presses("to_port") == 1);
+}
+
+TEST_CASE("keys: without a shown button the key goes to the windows as if it were not bound") {
+  KeyEnv e;
+  e.load();
+  auto falls = [&](KeyEater& w) {
+    const auto before = e.wm.pendingMessages();
+    e.key("I");
+    CHECK(w.seen == "I");
+    CHECK(e.wm.pendingMessages() == before + 1);  // kPressAnyKey
+    CHECK_FALSE(e.log.contains("[keys] inventory ->"));
+    CHECK(e.presses("btn_inv") == 0);
+  };
+  SUBCASE("no button") { falls(e.eater(false)); }
+  SUBCASE("hidden button") {
+    e.add("btn_inv");
+    e.button("btn_inv")->setShown(false);
+    falls(e.eater(false));
+  }
+  SUBCASE("hidden ancestor") {
+    REQUIRE(e.run("GenericCreate({ typename = 'Window', name = 'holder', x = 0, y = 0, w = 200, h = 200 })") == 0);
+    e.add("btn_inv");
+    REQUIRE(e.run("PopWindow()") == 0);
+    ui::Window* holder = e.wm.findInTopModal("holder");
+    REQUIRE(holder);
+    REQUIRE(holder->find("btn_inv"));
+    holder->setShown(false);
+    falls(e.eater(false));
+  }
+  SUBCASE("a button under another modal") {
+    e.add("btn_inv");
+    REQUIRE(e.run("PushModal('upper')") == 0);
+    falls(e.eater(false));
+  }
+  SUBCASE("a window that is no button") {
+    addPlain(*e.wm.topModal(), "btn_inv", {0, 0, 10, 10});
+    falls(e.eater(false));
+  }
+}
+
+TEST_CASE("keys: a focused window that consumes every key does not stop the binding") {
+  KeyEnv e;
+  e.load();
+  e.add("recipe");
+  KeyEater& w = e.eater(true);
+  e.key("R");
+  CHECK(e.presses("recipe") == 1);
+  CHECK(w.seen.empty());
+  e.key("X");  // unbound: as before
+  CHECK(w.seen == "X");
+}
+
+TEST_CASE("keys: a focused text field gets the key; one focused under the top modal does not block") {
+  KeyEnv e;
+  e.load();
+  e.add("btn_inv");
+  REQUIRE_MESSAGE(e.run("do local t = { typename = 'TextEdit', name = 'field', x = 0, y = 100, w = 100, h = 20, length = 9, label = '' }\n"
+                        "GenericCreate(t); PostCreate(t, 'TextEdit'); PopWindow() end") == 0,
+                  e.lastError);
+  ui::Window* field = e.wm.findInTopModal("field");
+  REQUIRE(field);
+  e.wm.setFocus(field->id());
+  e.key("I");
+  CHECK(e.presses("btn_inv") == 0);
+  REQUIRE(e.run("PushModal('upper')") == 0);
+  e.add("recipe");
+  e.wm.setFocus(field->id());  // focus left behind in the modal below
+  e.key("R");
+  CHECK(e.presses("recipe") == 1);
+}
+
+TEST_CASE("keys: a modifier blocks the binding, a repeat is swallowed without a press") {
+  KeyEnv e;
+  e.load();
+  e.add("btn_inv");
+  KeyEater& w = e.eater(false);
+  for (int m = 0; m < 4; ++m) {
+    ui::KeyEvent ev{"I"};
+    (m == 0 ? ev.shift : m == 1 ? ev.ctrl : m == 2 ? ev.alt : ev.gui) = true;
+    e.key(ev);
+  }
+  CHECK(w.seen == "IIII");
+  CHECK(e.presses("btn_inv") == 0);
+  ui::KeyEvent held{"I"};
+  held.repeat = true;
+  e.key(held);
+  CHECK(w.seen == "IIII");
+  CHECK(e.presses("btn_inv") == 0);
+  e.button("btn_inv")->setShown(false);
+  e.key(held);  // bound, so swallowed even with nothing to press
+  CHECK(w.seen == "IIII");
+}
+
+TEST_CASE("keys: overrides, none, two actions on one key, case and spaces") {
+  KeyEnv e;
+  e.config.set("key.inventory", "  space ");
+  e.config.set("key.recipes", "NONE");
+  e.config.set("key.quest_log", "M");  // shares map_port's key
+  e.config.set("key.map_port", "");    // empty is the default
+  e.load();
+  e.add("btn_inv");
+  e.add("recipe");
+  e.add("msgs");
+  e.add("to_map");
+  CHECK(e.log.contains("[keys] inventory=space recipes=NONE quest_log=M map_port=M factory_status=F yes=Y no=N"));
+  e.key("I");
+  e.key("R");
+  CHECK(e.presses("btn_inv") == 0);
+  CHECK(e.presses("recipe") == 0);
+  e.key("Space");
+  CHECK(e.presses("btn_inv") == 1);
+  // The first action in table order whose button is shown wins.
+  e.key("M");
+  CHECK(e.presses("msgs") == 1);
+  CHECK(e.presses("to_map") == 0);
+  e.button("msgs")->setShown(false);
+  e.key("M");
+  CHECK(e.presses("to_map") == 1);
+}
+
+TEST_CASE("keys: a malformed keyButtons entry is ignored and logged once, a missing table binds nothing") {
+  SUBCASE("entries") {
+    KeyEnv e;
+    e.load("Enhance.keyButtons = { inventory = 'btn_inv', recipes = { 'recipe', 2 }, quest_log = { a = 'msgs' },\n"
+           "  map_port = { 'to_map' } }");
+    for (const char* n : {"btn_inv", "recipe", "msgs", "to_map"}) e.add(n);
+    for (const char* k : {"I", "R", "Q", "M"}) e.key(k);
+    CHECK(e.presses("btn_inv") == 0);
+    CHECK(e.presses("recipe") == 0);
+    CHECK(e.presses("msgs") == 0);
+    CHECK(e.presses("to_map") == 1);
+    for (const char* a : {"inventory", "recipes", "quest_log"}) {
+      const std::string line = std::string("[enhancements] Enhance.keyButtons.") + a + " is not a list of names; ignored";
+      int n = 0;
+      for (const auto& l : e.log.lines()) n += l == line;
+      CHECK_MESSAGE(n == 1, a);
+    }
+  }
+  SUBCASE("no table") {
+    for (const char* code : {"local x = 1", "Enhance.keyButtons = nil"}) {
+      KeyEnv e;
+      e.load(code);
+      e.add("btn_inv");
+      e.key("I");
+      CHECK(e.presses("btn_inv") == 0);
+      CHECK_FALSE(e.log.contains("keyButtons"));
+    }
+  }
+}
+
+TEST_CASE("keys: the switch off, a failing overlay and a destroyed host leave no hook") {
+  Env off(false);
+  CHECK_FALSE(off.wm.hasKeyHook());
+  KeyEnv bad;
+  bad.load("error('boom')");
+  CHECK_FALSE(bad.wm.hasKeyHook());
+  test::ScriptEnv probe(std::string(CHOCO_TEST_ASSETS) + "/ui/modal");
+  probe.config.set("enhancements", "1");
+  {
+    script::ScriptHost host(probe.ctx);
+    REQUIRE(host.boot());
+    CHECK(probe.wm.hasKeyHook());
+  }
+  CHECK_FALSE(probe.wm.hasKeyHook());
+}
+
+TEST_CASE("keys: each embedded overlay binds all four actions") {
+  for (const char* id : {"choc1", "choc2", "choc3"}) {
+    CAPTURE(id);
+    test::ScriptEnv probe(std::string(CHOCO_TEST_ASSETS) + "/ui/modal");
+    script::loadOverlay(probe.ctx, id, script::embeddedEnhanceShared(), script::embeddedEnhanceFor(id));
+    CHECK(probe.wm.hasKeyHook());
+    REQUIRE_MESSAGE(probe.run("for _, a in ipairs({'inventory', 'recipes', 'quest_log', 'map_port'}) do\n"
+                              "  assert(table.getn(Enhance.keyButtons[a]) > 0, a) end") == 0,
+                    probe.lastError);
+  }
+}
+
+TEST_CASE("keys: games.cfg overrides go into the config below --config; an unknown action is logged") {
+  script::Config config;
+  config.override("key.recipes", "X");
+  script::Log log;
+  log.setEcho(false);
+  log.setKeep(true);
+  script::applyKeyOverrides({{"inventory", "B"}, {"recipes", "C"}, {"jump", "J"}}, config, log);
+  CHECK(config.get("key.inventory") == "B");
+  CHECK(config.get("key.recipes") == "X");
+  CHECK(config.find("key.jump") == nullptr);
+  CHECK(log.contains("[keys] unknown action 'jump' in games.cfg"));
+  CHECK(log.lines().size() == 1);
+}
+
+// ---- Escape in the recipe books (docs/design/keybinds.md section 10) --------------------------------------------
+
+namespace {
+
+const char* kByName = "Enhance.escapeCloses = { window = 'book', button = 'ok' }";
+const char* kByLabel = "Enhance.escapeCloses = { window = 'book', label = 'close' }";
+
+struct BookEnv : KeyEnv {
+  ui::Window& book() { return addPlain(*wm.topModal(), "book", {0, 0, 10, 10}); }
+  // A button without a name, counting its presses in g_<counter>.
+  void addUnnamed(const std::string& counter, const std::string& fields) {
+    REQUIRE_MESSAGE(run(buttonLua(fields + "graphics = " + kPush + ", command = function() g_" + counter + " = (g_" + counter +
+                                  " or 0) + 1 end")) == 0,
+                    lastError);
+  }
+  void escape(bool repeat = false) {
+    ui::KeyEvent ev{"Escape"};
+    ev.repeat = repeat;
+    key(ev);
+  }
+  int escapeLines() const { return log.count("[keys] escape ->"); }
+};
+
+}  // namespace
+
+TEST_CASE("keys: Escape presses the book's button only when window and button are shown in the top modal") {
+  BookEnv e;
+  e.load(kByName);
+  e.log.setKeep(true);
+  SUBCASE("both shown") {
+    e.book();
+    e.add("ok", "sound = 'sfx/click', ");
+    KeyEater& w = e.eater(true);
+    e.escape();
+    CHECK(e.presses("ok") == 1);
+    CHECK(e.sounds == std::vector<std::string>{"sfx/click"});
+    CHECK(w.seen.empty());
+    CHECK(e.log.contains("[keys] escape -> ok"));
+  }
+  auto passes = [&] {
+    KeyEater& w = e.eater(true);
+    e.escape();
+    CHECK(w.seen == "Escape");
+    CHECK(e.presses("ok") == 0);
+    CHECK(e.escapeLines() == 0);
+  };
+  SUBCASE("no window") {
+    e.add("ok");
+    passes();
+  }
+  SUBCASE("hidden window") {
+    e.book().setShown(false);
+    e.add("ok");
+    passes();
+  }
+  SUBCASE("hidden button") {
+    e.book();
+    e.add("ok");
+    e.button("ok")->setShown(false);
+    passes();
+  }
+  SUBCASE("another dialog with a button of that name") {
+    e.book();
+    REQUIRE(e.run("PushModal('upper')") == 0);
+    e.add("ok");
+    passes();
+  }
+  SUBCASE("the book under another dialog") {
+    e.book();
+    e.add("ok");
+    REQUIRE(e.run("PushModal('upper')") == 0);
+    passes();
+  }
+}
+
+TEST_CASE("keys: the key that opened a popup presses its close button, and only in that popup") {
+  BookEnv e;
+  e.load("Enhance.keyButtons = { inventory = { 'open' } }\n"
+         "Enhance.keyCloses = { inventory = { window = 'book', button = 'ok' } }");
+  e.add("open");
+  e.add("ok");
+  e.key("I");  // no popup: the key opens
+  CHECK(e.presses("open") == 1);
+  CHECK(e.presses("ok") == 0);
+  REQUIRE(e.run("PushModal('popup')") == 0);
+  e.add("ok");
+  e.key("I");  // an OK button in a dialog that is not this popup
+  CHECK(e.presses("ok") == 0);
+  e.book();
+  ui::KeyEvent held{"I"};
+  held.repeat = true;
+  e.key(held);
+  CHECK(e.presses("ok") == 0);
+  e.key("I");
+  CHECK(e.presses("ok") == 1);
+  CHECK(e.log.contains("[keys] inventory -> ok"));
+}
+
+TEST_CASE("keys: a button with the popup's name is not the popup") {
+  BookEnv e;
+  e.load("Enhance.keyButtons = { inventory = { 'inventory' } }\n"
+         "Enhance.keyCloses = { inventory = { window = 'inventory', button = 'ok' } }");
+  e.add("inventory");
+  e.add("ok");
+  e.key("I");
+  CHECK(e.presses("inventory") == 1);
+  CHECK(e.presses("ok") == 0);
+}
+
+TEST_CASE("keys: an unnamed button is found by its label key, a named one with that label is not") {
+  BookEnv e;
+  e.load(kByLabel);
+  e.book();
+  e.add("named", "label = 'close', ");
+  KeyEater& w = e.eater(true);
+  e.escape();
+  CHECK(e.presses("named") == 0);
+  CHECK(w.seen == "Escape");
+  e.addUnnamed("other", "label = 'help', ");
+  e.addUnnamed("close", "label = 'close', ");
+  e.escape();
+  CHECK(e.getNumber("g_close") == 1);
+  CHECK(e.getNumber("g_other") == 0);
+  CHECK(e.log.contains("[keys] escape -> close"));
+}
+
+TEST_CASE("keys: the repeats of a consumed Escape are swallowed, others pass; a modifier passes") {
+  BookEnv e;
+  e.load(kByName);
+  e.book();
+  e.add("ok");
+  KeyEater& w = e.eater(true);
+  e.escape(true);  // nothing was consumed
+  CHECK(w.seen == "Escape");
+  for (int m = 0; m < 4; ++m) {
+    ui::KeyEvent ev{"Escape"};
+    (m == 0 ? ev.shift : m == 1 ? ev.ctrl : m == 2 ? ev.alt : ev.gui) = true;
+    e.key(ev);
+  }
+  CHECK(e.presses("ok") == 0);
+  w.seen.clear();
+  e.escape();
+  CHECK(e.presses("ok") == 1);
+  e.button("ok")->setShown(false);  // the book is gone
+  e.escape(true);
+  e.escape(true);
+  CHECK(w.seen.empty());
+  e.escape();  // a new press resets it
+  CHECK(w.seen == "Escape");
+  e.escape(true);
+  CHECK(w.seen == "EscapeEscape");
+}
+
+TEST_CASE("keys: with a close pending Escape is left to the windows") {
+  BookEnv e;
+  e.load(kByName);
+  e.book();
+  e.add("ok", "close = true, ");
+  KeyEater& w = e.eater(true);
+  // The command and close request are queued until the messages are dispatched.
+  e.button("ok")->press();
+  REQUIRE(e.wm.closePending(e.wm.topModal()->id()));
+  e.escape();
+  CHECK(w.seen == "Escape");
+  CHECK(e.escapeLines() == 0);
+}
+
+TEST_CASE("keys: without a match a cancel button still answers Escape") {
+  BookEnv e;
+  e.load(kByName);
+  e.book();
+  e.add("abort", "cancel = true, ");
+  e.escape();
+  CHECK(e.presses("abort") == 1);
+  CHECK(e.escapeLines() == 0);
+}
+
+TEST_CASE("keys: a missing or malformed escapeCloses does nothing, and the switch off has no rule") {
+  SUBCASE("malformed, logged once") {
+    for (const char* v : {"true", "{}", "{ window = 'book' }", "{ button = 'ok' }", "{ window = 3, button = 'ok' }",
+                          "{ window = 'book', button = 'ok', label = 1 }"}) {
+      CAPTURE(v);
+      BookEnv e;
+      e.load(std::string("Enhance.escapeCloses = ") + v);
+      e.book();
+      e.add("ok");
+      e.escape();
+      CHECK(e.presses("ok") == 0);
+      int n = 0;
+      for (const auto& l : e.log.lines()) n += l.find("Enhance.escapeCloses is not") != std::string::npos;
+      CHECK(n == 1);
+    }
+  }
+  SUBCASE("missing") {
+    BookEnv e;
+    e.load("local x = 1");
+    e.book();
+    e.add("ok");
+    e.escape();
+    CHECK(e.presses("ok") == 0);
+    CHECK_FALSE(e.log.contains("escapeCloses"));
+  }
+  SUBCASE("switch off") {
+    Env off(false);
+    CHECK_FALSE(off.wm.hasKeyHook());
+  }
+}
+
+TEST_CASE("keys: each embedded overlay names its recipe book") {
+  for (const char* id : {"choc1", "choc2", "choc3"}) {
+    CAPTURE(id);
+    test::ScriptEnv probe(std::string(CHOCO_TEST_ASSETS) + "/ui/modal");
+    script::loadOverlay(probe.ctx, id, script::embeddedEnhanceShared(), script::embeddedEnhanceFor(id));
+    const auto rule = script::readEscapeRule(probe.ctx);
+    REQUIRE(rule.has_value());
+    CHECK_FALSE(rule->window.empty());
+    CHECK(rule->button.empty() != rule->label.empty());
+    CHECK_FALSE(probe.log.contains("escapeCloses"));
   }
 }

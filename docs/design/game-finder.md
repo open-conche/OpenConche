@@ -181,7 +181,11 @@ choc1.assets = .../Chocolatier/assets          <- the tree the engine resolved f
 choc3.dir = ...                                 <- every registered game stays
 choc3.assets = ...
 choc3.enhancements = 0                          <- only when off; missing = on (docs/design/enhancements.md)
+key.inventory = B                               <- edited by hand, for all games (docs/design/keybinds.md)
 ```
+
+`key.<action>` lines override the default keys. The launcher never writes one of its own; every line it reads, unknown
+action names included, is written back.
 
 `enhancements` is the per-game switch of the optional conveniences the originals never had; an entry with no such
 line is on, only an off value is written, re-locating or re-adding a game keeps it and removing the game drops it. A

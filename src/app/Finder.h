@@ -67,6 +67,9 @@ struct GameLibrary {
   // `fixbugs = 0|1`: the original-bug switch of the games that have one (docs/design/greatcc.md section 7). Edited by hand;
   // a missing line is on, and a rewrite keeps an off value.
   bool fixBugs = true;
+  // `key.<action> = <key>` (docs/design/keybinds.md section 5), by action name, as written, unknown names included.
+  // Edited by hand; a rewrite keeps every line.
+  std::map<std::string, std::string> keys;
 };
 
 // The library variant whose entry holds `assetsDir` (the booted assets folder, compared as written and then as the

@@ -9,7 +9,7 @@ class ScriptHost;
 struct ScriptContext;
 
 // Enhancements (docs/design/enhancements.md sections 3 and 4). When the config key `enhancements` is "1" and the game has
-// an overlay, loads lua/enhance.lua and the game's lua/enhance_<id>.lua, registers the Enhance* natives and installs the two window-manager hooks. Anything else installs nothing and registers nothing.
+// an overlay, loads lua/enhance.lua and the game's lua/enhance_<id>.lua, registers the Enhance* natives and installs the window-manager hooks. Anything else installs nothing and registers nothing.
 // Logs `[enhancements] on (<id>)` or `[enhancements] off`. An overlay file that fails to load or run is logged as
 // `[enhancements] <error>`, the Enhance global and natives are removed, no hook is installed, and the boot goes on as
 // if the switch were off.

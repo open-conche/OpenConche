@@ -143,6 +143,11 @@ class WindowManager : public WindowQuery {
   using WheelHook = std::function<bool(const std::vector<Window*>& under, int notches)>;
   void setWheelHook(WheelHook f) { wheelHook_ = std::move(f); }
   bool hasWheelHook() const { return static_cast<bool>(wheelHook_); }
+  // Key hook: asked for every key before any window sees it, unless the window the key would go to wants text input.
+  // True consumes the key.
+  using KeyHook = std::function<bool(const KeyEvent&)>;
+  void setKeyHook(KeyHook f) { keyHook_ = std::move(f); }
+  bool hasKeyHook() const { return static_cast<bool>(keyHook_); }
   // Command hook: consulted when a button with a command or `close` is pressed, with the button's name, its command
   // (null when it has none) and its `close` flag. A valid result replaces the press: it is delivered like the command
   // and the close request is not made. An invalid result leaves the press as it was.
@@ -402,6 +407,7 @@ class WindowManager : public WindowQuery {
   ScriptSink* sink_ = nullptr;
   std::function<bool(const InputEvent&)> inputFilter_;
   WheelHook wheelHook_;
+  KeyHook keyHook_;
   TextLimitHook textLimitHook_;
   UnicodeFieldHook unicodeFieldHook_;
   CommandHook commandHook_;

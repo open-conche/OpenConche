@@ -126,9 +126,27 @@ it adjusts the amount. In Chocolatier 1 the trade screen's OK button also
 commits pending quantities, and in Chocolatier 2 the money counts up in small
 quick steps instead of a few large ones. In all three Chocolatier games and Reforged,
 item icons that also come in a larger version are drawn from it when the window is
-scaled up or on a high-resolution display, so they look sharper. Untick the box to get the original behaviour. The
+scaled up or on a high-resolution display, so they look sharper. It also adds
+the keyboard shortcuts below. Untick the box to get the original behaviour. The
 game scripts themselves are untouched; the enhancements are small overlays the
 engine loads on top. See [docs/design/enhancements.md](docs/design/enhancements.md).
+
+**Keyboard shortcuts** (the three Chocolatier games and Reforged):
+
+| Key | Does |
+| --- | --- |
+| **I** | Inventory |
+| **R** | Recipe book |
+| **Q** | Quest log (Messages in Chocolatier 1 and 2) |
+| **M** | Switch between map and port |
+| **F** | Factory Status (Chocolatier 1 and 2) |
+| **Y** or **Enter** | Accept in a yes/no popup |
+| **N** | Decline in a yes/no popup |
+| **Escape** | Close the recipe book |
+
+Pressing a key again closes the window it opened. To change a key, add a line
+such as `key.inventory = B` to the launcher's `games.cfg`; the action names are
+listed in [docs/design/keybinds.md](docs/design/keybinds.md).
 
 Each game keeps its own players and saves, separate from the original game's.
 Chocolatier 3 and Chocolatier 3 Reforged have different content, so a player

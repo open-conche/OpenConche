@@ -2,14 +2,15 @@
 
 Optional conveniences the original games never had: the mouse wheel scrolls lists and adjusts quantities,
 Chocolatier 1's trade screen commits what is pending when it is closed, Chocolatier 2's money counts up in finer steps,
-Chocolatier 1's port animations keep moving under dialogs, and item pictures are drawn from their sharper `_big` files when
+Chocolatier 1's port animations keep moving under dialogs, keys open the inventory, the recipe book and the quest log
+and switch between map and port, Escape closes the recipe book (`keybinds.md`), and item pictures are drawn from their sharper `_big` files when
 the window is scaled up. They are the one place the engine
 deliberately departs from the originals' observable behaviour, so they are switchable per game and nothing in
 this document applies when the switch is off.
 
 The games' scripts are never modified, on disk or in memory. An enhancement is engine-owned Lua (an *overlay*)
 that runs beside the game's scripts and reaches them only through what they already expose: globals, widget
-names and natives. The engine gives the overlay two generic hooks and knows nothing about any game itself.
+names and natives. The engine gives the overlay generic hooks and knows nothing about any game itself.
 
 ## 1. The switch
 
@@ -27,7 +28,7 @@ names and natives. The engine gives the overlay two generic hooks and knows noth
   `--log-unimplemented`, `--no-assets`, `--pick-game`) never reads the library and is **off**,
   so the suite keeps exercising the originals' behaviour. `--config enhancements=1` turns it on for a test, and
   `--config` wins over the library in every run.
-- Off means: no overlay is loaded, no hook is installed, no extra picture pixels are loaded (the texture cache's detail folder stays empty), and wheel events are dropped (not routed, not logged).
+- Off means: no overlay is loaded, no hook is installed, no extra picture pixels are loaded (the texture cache's detail folder stays empty), wheel events are dropped (not routed, not logged), and no key is bound.
 - An overlay that fails to load or run is logged as `[enhancements] <error>` and then `[enhancements] off`; the
   `Enhance` global and the `Enhance*` natives are removed, no hook is installed, no item-picture folder is set, and the boot goes on as for off.
 - The overlay is fixed at boot: changing the switch for the running game applies from its next start.
@@ -49,7 +50,7 @@ names and natives. The engine gives the overlay two generic hooks and knows noth
 - The wheel is not a window message: the games' scripts never see it.
 - The app logs each wheel event that reaches the windows as `[input] wheel X Y notches N` (with `--log`).
 
-## 3. The two hooks
+## 3. The hooks
 
 Both are `std::function`s on the `WindowManager`, installed by the script layer only when the switch is on.
 In C++: `WindowManager::WheelHook` is `bool(const std::vector<Window*>&, int)` and `CommandHook` is
@@ -86,6 +87,12 @@ A third hook, `Enhance.textLimit(name, length, ignore)`, is asked by a non-UTF-8
 the field's name, `length` and `ignore` style values. A number of 1 or more replaces how many characters the field holds
 (the original holds `length - 1`); anything else keeps the original limit. The overlay's default returns nil.
 
+**Key hook.** `WindowManager::KeyHook` is `bool(const KeyEvent&)`, asked before any window sees a key unless the
+window the key would go to wants text input. It calls no Lua: the bindings are read once at boot from the action table,
+the `key.<action>` config values and `Enhance.keyButtons`, and a bound key presses the button the game is showing
+(`keybinds.md`). The same hook presses the recipe book's button for Escape, as `Enhance.escapeCloses` names it
+(section 10 there).
+
 A Lua error in any hook is logged once per message text and counts as "not handled" / `nil`.
 
 ## 4. The overlay
@@ -94,7 +101,10 @@ A Lua error in any hook is logged once per message text and counts as "not handl
   (`cmake/EmbedLua.cmake`, `src/script/Embedded.h`). With the switch on the host loads the shared file and then
   the game's, right after `host.lua` and before the game's entry script; a game with no file loads neither.
   The log says `[enhancements] on (<game id>)` or `[enhancements] off`.
-- `enhance.lua` creates the global table `Enhance` with no-op `onWheel` and `beforeCommand`, and helpers:
+- `enhance.lua` creates the global table `Enhance` with no-op `onWheel` and `beforeCommand`, an empty `keyButtons`
+  (action name to the list of button names its key presses, `keybinds.md`), `keyCloses` (action name to the popup its
+  key closes again), `escapeCloses` nil (the recipe book's window
+  and the button Escape presses there), and helpers:
   `Enhance.has(names, name)`, `Enhance.number(label)` (`tonumber` or 0), `Enhance.clamp(v, lo, hi)`.
 - Natives, registered only with the switch on:
   - `EnhanceClose(name)`: what a `close` button's press does: posts `kCloseWindow` for the top modal and sets
@@ -108,11 +118,14 @@ A Lua error in any hook is logged once per message text and counts as "not handl
     image) is `image`. This is how an overlay sees a game's unnamed scroll arrows.
   - `EnhanceButtonGraphic()`: while `Enhance.beforeCommand` runs, the idle graphic of the button being pressed (nil
     outside that call). This is how an overlay tells two unnamed close buttons apart.
-- An overlay file only assigns `Enhance.onWheel` / `Enhance.beforeCommand`, the flags section 5 names and locals. It never wraps a game
+- An overlay file only assigns `Enhance.onWheel` / `Enhance.beforeCommand` / `Enhance.keyButtons` / `Enhance.escapeCloses`, the flags section 5 names and locals. It never wraps a game
   global, and assigns one only where section 5 says so (Chocolatier 1's ledger position, which nothing else can move). Every handler **feature-detects**: a global or window it needs that is missing
   (a mod replaced the script) means `nil`, so the game behaves as the original.
 
 ## 5. Per game
+
+**Bound keys** (all three overlays): each sets `Enhance.keyButtons` to its game's button names; the table is in
+`keybinds.md` section 2. Each also sets `Enhance.escapeCloses` to its recipe book (section 10 there).
 
 **Chocolatier 1** (`enhance_choc1.lua`)
 - Ledger: the wheel over the ledger's tab area moves `gCurrentLedgerTop` by one per notch and calls
@@ -188,12 +201,12 @@ The Great Chocolate Chase has no overlay.
   including the string result, the replaced press with and without `Enhance.close`, and a hook error; `EnhanceSetText`
   (text, change message, `onkey`, a missing or non-TextEdit target); the
   switch off (no `Enhance` global, wheel dropped, presses and their messages untouched, destroying the host removes
-  both hooks); every embedded overlay loading cleanly; a failing overlay booting as off; multi-notch presses of a
+  the hooks); the bound keys (`keybinds.md` section 7); every embedded overlay loading cleanly; a failing overlay booting as off; multi-notch presses of a
   close button; a replacement resumed into the Main coroutine; the per-variant lookup of the switch (moved install,
   shared folder); `games.cfg` round trip of the per-variant key; `Enhance.hiresFolder` reaching the texture cache (set by
   each embedded overlay, ignored when not a string, left empty by a broken overlay, cleared by shutdown, a null cache).
 - `SimpleAnimation` under a pushed modal (tests/test_choc1_menu.cpp): advances with `Enhance.livePort`, frozen without it.
 - Scenarios (one per game, `--config enhancements=1`, skipped without the game's assets): the wheel in each
-  place listed in section 5, and for Chocolatier 1 the three closes (nothing pending, affordable, not affordable).
+  place listed in section 5, the bound keys on port, map and during a trip, and for Chocolatier 1 the three closes (nothing pending, affordable, not affordable).
   `choc1_enhance` (tests/check_choc1_enhance.py), `choc2_enhance` (tests/check_choc2_enhance.py), `vanilla_enhance` and `reforged_enhance` (tests/check_choc3_enhance.py,
   one script, two datasets). Each also runs the same wheel turns with the switch off and checks that nothing moves.

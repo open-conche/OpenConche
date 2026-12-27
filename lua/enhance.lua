@@ -9,6 +9,17 @@
 
 Enhance = {}
 
+-- Bound keys (docs/design/keybinds.md): action name to the names of the buttons its key presses; the first one shown
+-- is pressed. Read once, after the game's file ran.
+Enhance.keyButtons = {}
+
+-- Escape in the recipe book: { window = <name only the book shows>, button = <name> or label = <label key of an unnamed
+-- button> }. nil: Escape is left alone.
+Enhance.escapeCloses = nil
+
+-- Press again to close: action name to a table like escapeCloses, for the actions whose button opens a popup.
+Enhance.keyCloses = {}
+
 -- Wheel over the windows named `names` (front to back), `notches` positive up.
 -- nil/false: not handled; true: handled; a string: press the button of that name once per notch.
 function Enhance.onWheel(notches, names)

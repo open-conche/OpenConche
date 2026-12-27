@@ -10,9 +10,18 @@ wheel (`wheel X Y N`, N signed, positive up) in each place:
   (count + 1) * price) and the subtotal follows; down subtracts one per notch, not below 0 (the subtotal then reads empty);
 - sell register (Zurich shop): up stops at the stock (10).
 
-Every dialog is closed with Escape. It runs twice per dataset: `--config enhancements=1` (every change above happens) and the default, which
+Every wheel dialog is closed with Escape. It runs twice per dataset: `--config enhancements=1` (every change above happens) and the default, which
 for an automated run is off (the same wheel turns change nothing). Asserts: exit 0, no [lua-error] / [engine-error] / [native-error] /
-[native-warning], every `expect-*` line ok, the `[enhancements]` line, and (on) screenshots that are 800x600 and not black."""
+[native-warning], every `expect-*` line ok, the `[enhancements]` line, and (on) screenshots that are 800x600 and not black.
+
+A second pair of runs covers the bound keys (docs/design/keybinds.md): the player name is typed with the four letters; I, R
+and Q open the inventory, the recipe book and the quest log on the port and on the map; with the recipe book open the other
+keys do nothing; M switches between port and map, twice in a row; during a trip M does nothing, I, R and Q still open their
+dialogs and the trip arrives. With the switch off the same keys do nothing.
+
+Escape (section 10) closes the recipe book, on the port, on the map and during a trip, and no pause dialog opens; with the
+switch off it leaves the book open. A further run opens the book from a factory to select a recipe: Escape leaves it with the
+factory's product and production and the money unchanged."""
 import argparse, os, re, shutil, struct, subprocess, sys, zlib
 
 ap = argparse.ArgumentParser()
@@ -165,6 +174,146 @@ def png_not_black(path):
     raw = zlib.decompress(idat)
     return sum(1 for b in raw if b) > len(raw) // 100
 
+
+# ---- bound keys ----
+PORT, MAP = "ui/portview.lua", "ui/mapview.lua"
+BOOKS = {"I": "ui/inventory.lua", "R": "ui/ui_recipes.lua", "Q": "ui/ui_questlog.lua"}
+ACTIONS = {"I": "inventory -> inventory", "R": "recipes -> recipes", "Q": "quest_log -> quest_log"}
+
+
+def keys_script(on, shots):
+    """The script, the top window expected at each dump and the expected [keys] press lines."""
+    tops, presses = [], []
+    s = [INTRO.replace("type Tester\nkey Return\n", "key i\nkey r\nkey q\nkey m\nwait 300\nkey Return\n"),
+         'expect-lua 100 Player.name == "irqm"\n']
+
+    def press(k, top, line=None, wait=1500):
+        s.append("key %s\nwait %d\ndump\n" % (k, wait))
+        tops.append(top)
+        if line and on:
+            presses.append(line)
+
+    def books(view):
+        for k in "IRQ":
+            press(k.lower(), BOOKS[k] if on else view, ACTIONS[k])
+            if on:
+                s.append("screenshot-logical %s\n" % shots["%s_%s" % (k, "port" if view == PORT else "map")])
+                if k == "R":  # the other bound keys find no button in the book
+                    for other in "iqm":
+                        press(other, BOOKS[k], wait=500)
+                if k == "R":
+                    press("Escape", view, "escape -> ok")
+                    press("r", BOOKS[k], ACTIONS[k])
+                    press("Escape", view, "escape -> ok")
+                    press("r", BOOKS[k], ACTIONS[k])
+                    press("r", view, "recipes -> ok")
+                    continue
+                press(k.lower(), view, ACTIONS[k].split()[0] + " -> ok")  # the same key closes
+                continue
+            press("Return", view)
+
+    books(PORT)
+    for n in range(2):
+        press("m", MAP if on else PORT, "map_port -> port_map", wait=2500)
+        if on:
+            if n == 0:
+                books(MAP)
+            press("m", PORT, "map_port -> map_port", wait=2500)
+    if on:
+        # A trip: M presses the game's button, whose command does nothing while travelling.
+        # No random traveller encounter on the way (the test's own stand-in for the roll), and money for the fare.
+        s.append("lua capetown:Unlock() Player.money = 100000 local r = RandRange "
+                 "RandRange = function(lo, hi) if lo == 1 and hi == 100 then return 100 end return r(lo, hi) end\n")
+        press("m", MAP, "map_port -> port_map", wait=2500)
+        # capetown's marker on the map.
+        s.append("move 426 270\nwait 300\nclick 426 270\nexpect-lua 2000 gTravelActive\nwait 300\n")
+        press("m", MAP, "map_port -> map_port", wait=200)
+        s.append("expect-lua 100 gTravelActive\n")
+        for k in "IRQ":  # short waits: the flight goes on between the dialogs
+            press(k.lower(), BOOKS[k], ACTIONS[k], wait=600)
+            if k == "R":
+                press("Escape", MAP, "escape -> ok", wait=500)
+            else:
+                press(k.lower(), MAP, ACTIONS[k].split()[0] + " -> ok", wait=500)
+            s.append("expect-lua 100 gTravelActive\n")
+        s.append('expect-lua 20000 Player.portName == "capetown" and not gTravelActive\n')
+        s.append("expect-window ui/portview.lua 3000\n")
+    else:
+        # The ledger's recipes button: Escape leaves the book open, as in the original.
+        s.append("click 56 382\nexpect-window ui/ui_recipes.lua 5000\n")
+        press("Escape", BOOKS["R"])
+    s.append("quit\n")
+    return "".join(s), tops, presses
+
+
+def run_keys(tag, on):
+    work = os.path.join(a.workdir, tag)
+    os.makedirs(work)
+    shots = {"%s_%s" % (k, v): os.path.join(work, "%s_%s.png" % (k, v)) for k in "IRQ" for v in ("port", "map")}
+    text, tops, presses = keys_script(on, shots)
+    path = os.path.join(work, "keys.script")
+    open(path, "w").write(text)
+    cmd = [a.openconche, "--headless", "--assets", a.assets, "--userdir", os.path.join(work, "user"), "--script", path]
+    if on:
+        cmd += ["--config", "enhancements=1"]
+    r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=400)
+    out = r.stdout
+    open(os.path.join(work, "out.txt"), "w").write(out)
+    if r.returncode != 0:
+        errors.append("%s: exit %d, tail %r" % (tag, r.returncode, out[-600:]))
+    for bad in ("[lua-error]", "[engine-error]", "[native-error]", "[native-warning]", "FAIL"):
+        if bad in out:
+            errors.append("%s: output contains %s" % (tag, bad))
+    got = []
+    for block in re.split(r"(?=^\[windows\] modal depth)", out, flags=re.M):
+        if block.startswith("[windows] modal depth"):
+            got.append(re.findall(r'^  Modal "[^"]*" .*? script="([^"]*)"', block, flags=re.M)[-1])
+    if got != tops:
+        errors.append("%s: top windows %r, expected %r" % (tag, got, tops))
+    lines = re.findall(r"^\[keys\] (\S+ -> \S+)$", out, flags=re.M)
+    if lines != presses:
+        errors.append("%s: key presses %r, expected %r" % (tag, lines, presses))
+    if on and "[keys] inventory=I recipes=R quest_log=Q map_port=M factory_status=F yes=Y no=N" not in out:
+        errors.append("%s: no boot line of the keys" % tag)
+    if on:
+        for k, p in shots.items():
+            if not os.path.exists(p) or not png_not_black(p):
+                errors.append("%s: the %s screenshot is missing or black" % (tag, k))
+
+
+# The factory's Change Recipe button opens the book to select; it is hidden until a tutorial quest is done, so the test shows it.
+FACTORY = ('lua zur_factory:MarkOwned()\nwait 300\nclick 428 255\nwait 2500\nclick 400 346\nexpect-window ui/ui_factory.lua 5000\n'
+           'wait 1000\nlua EnableWindow("configure", true)\nlua print("STATE", Player.money, Player.factories.zur_factory.current, '
+           'Player.factories.zur_factory.production)\nclick 415 336\nexpect-window ui/ui_recipes.lua 5000\nwait 1500\ndump\n'
+           'key Escape\nwait 2000\ndump\nlua print("STATE", Player.money, Player.factories.zur_factory.current, '
+           'Player.factories.zur_factory.production)\nquit\n')
+
+
+def run_factory():
+    work = os.path.join(a.workdir, "factory")
+    os.makedirs(work)
+    path = os.path.join(work, "factory.script")
+    open(path, "w").write(INTRO + FACTORY)
+    r = subprocess.run([a.openconche, "--headless", "--assets", a.assets, "--userdir", os.path.join(work, "user"), "--script", path,
+                        "--config", "enhancements=1"], cwd=work, capture_output=True, text=True, timeout=400)
+    out = r.stdout
+    open(os.path.join(work, "out.txt"), "w").write(out)
+    if r.returncode != 0 or "[lua-error]" in out or "FAIL" in out:
+        errors.append("factory: exit %d, tail %r" % (r.returncode, out[-600:]))
+    got = [re.findall(r'^  Modal "[^"]*" .*? script="([^"]*)"', b, flags=re.M)[-1]
+           for b in re.split(r"(?=^\[windows\] modal depth)", out, flags=re.M) if b.startswith("[windows] modal depth")]
+    if got != [BOOKS["R"], "ui/ui_factory.lua"]:
+        errors.append("factory: Escape did not return from the selection book to the factory: %r" % got)
+    state = re.findall(r"^STATE\t(.*)$", out, flags=re.M)
+    if len(state) != 2 or state[0] != state[1]:
+        errors.append("factory: Escape changed the factory or the money: %r" % state)
+    if "[keys] escape" in out:
+        errors.append("factory: the book's own Cancel should have answered Escape")
+
+
+run_factory()
+run_keys("keys_on", True)
+run_keys("keys_off", False)
 
 shots = run("on", True)
 for k, p in shots.items():

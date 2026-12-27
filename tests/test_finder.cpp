@@ -597,3 +597,39 @@ TEST_CASE("the finder's supported-games line fits its box on one line") {
   CHECK(lay.lineCount() == 1);
   CHECK(lay.drawnLineCount() == 1);
 }
+
+TEST_CASE("the game library: key.* lines survive load, save, adding and removing a game") {
+  const std::string home = tempRoot("library-keys");
+  const SavedHome restore(home);
+  GameLibrary lib;
+  std::string error;
+  REQUIRE(loadGameLibrary(lib, error));
+  auto text = [&] {
+    std::ifstream in(platform::pathFromUtf8(lib.path), std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+  };
+  // A library without them is written without them.
+  lib.entries["choc1"] = entryOf("/g/c1", "/g/c1/assets");
+  REQUIRE(saveGameLibrary(lib, error));
+  CHECK(text().find("key.") == std::string::npos);
+  {
+    std::ofstream out(platform::pathFromUtf8(lib.path), std::ios::binary | std::ios::app);
+    out << "key.inventory = B\nkey.map_port=Space\nkey.quest_log  = none\nkey.jump = J\n";
+  }
+  GameLibrary loaded;
+  REQUIRE(loadGameLibrary(loaded, error));
+  const std::map<std::string, std::string> want = {{"inventory", "B"}, {"map_port", "Space"}, {"quest_log", "none"}, {"jump", "J"}};
+  CHECK(loaded.keys == want);
+  loaded.entries["choc2"] = entryOf("/g/c2", "/g/c2/assets");
+  REQUIRE(saveGameLibrary(loaded, error));
+  GameLibrary added;
+  REQUIRE(loadGameLibrary(added, error));
+  CHECK(added.keys == want);
+  added.entries.clear();
+  added.last.clear();
+  REQUIRE(saveGameLibrary(added, error));
+  GameLibrary removed;
+  REQUIRE(loadGameLibrary(removed, error));
+  CHECK(removed.keys == want);
+  CHECK(removed.entries.empty());
+}

@@ -14,6 +14,14 @@ Run 1 (enhancements on):
   everything.
 * the wheel on a row whose number pad is active leaves the pad typing into the row.
 Run 2 (enhancements off, the suite's default): the wheel is dropped and the OK button discards a typed quantity.
+The keys runs (docs/design/keybinds.md), with the switch on and off: the player name is typed with the four letters; I and Q
+switch the ledger to its inventory and messages tabs and R opens the recipe book, on the port and on the map; the book carries its
+own ledger tabs, so I and Q switch those and R and M do nothing; M switches between port and map, twice in a row; during a trip the
+map and recipe buttons are hidden, so M and R do nothing, I and Q still act and the trip arrives. With the switch off the same keys
+do nothing. Escape (section 10) closes the recipe book on the port and on the map and no pause dialog opens; with the switch off
+it leaves the book open. The factory runs open the recipe picker from the factory (Escape leaves it with the factory's product and
+rate and the money unchanged) and press Escape on the factory's status dialog, another ui/dialog.lua dialog: it does the same
+with the switch on and off.
 
 Asserts: exit 0, no [lua-error] / [engine-error] / [native-error] / [native-warning] / FAIL, the [enhancements] line, only
 StartMovie unimplemented, a screenshot of the trade screen with a wheel-entered quantity that is not black."""
@@ -307,6 +315,125 @@ if st.get("typed") != ["1234"]:
 st = states(run("type_off", TYPE5, []))
 if st.get("typed") != ["123"]:
     errors.append("typing with the switch off: %r, expected 123" % (st.get("typed"),))
+
+# ---- bound keys ----
+PORTVIEW, MAPVIEW, BOOK = "ui/portview.lua", "ui/map.lua", "ui/dialog.lua"
+NAMED = SETUP.replace("type Tester\n", "key i\nkey r\nkey q\nkey m\nwait 300\ndump\n")
+
+
+def keys_script(on, shots):
+    """The script, the (top window, ledger tab) expected at each dump and the expected [keys] press lines."""
+    states, presses = [("ui/entername.lua", None)], []
+    s = [NAMED]
+
+    def step(command, top, tab, line=None, wait=800):
+        s.append("%s\nwait %d\ndump\n" % (command, wait))
+        states.append((top, tab))
+        if line and on:
+            presses.append(line)
+
+    def view_keys(view, tag):
+        """I, Q and R in one view, from the factories tab; the ledger is left on messages."""
+        step("click 498 580", view, "factories")
+        step("key i", view, "inventory" if on else "factories", "inventory -> inventory")
+        if on:
+            s.append("screenshot-logical %s\n" % shots["inventory_" + tag])
+        step("key q", view, "messages" if on else "factories", "quest_log -> messages")
+        step("key f", view, "factories", "factory_status -> factories")
+        step("key q", view, "messages" if on else "factories", "quest_log -> messages")
+        step("key r", BOOK if on else view, "messages" if on else "factories", "recipes -> recipe", wait=1500)
+        if on:
+            s.append("screenshot-logical %s\n" % shots["recipes_" + tag])
+            step("key i", BOOK, "inventory", "inventory -> inventory", wait=500)
+            step("key q", BOOK, "messages", "quest_log -> messages", wait=500)
+            step("key m", BOOK, "messages", wait=500)
+            step("key Escape", view, "messages", "escape -> cancel")
+            step("key r", BOOK, "messages", "recipes -> recipe", wait=1500)
+            step("key Escape", view, "messages", "escape -> cancel")
+            step("key r", BOOK, "messages", "recipes -> recipe", wait=1500)
+            step("key r", view, "messages", "recipes -> cancel")
+
+    view_keys(PORTVIEW, "port")
+    if on:
+        step("key m", MAPVIEW, "messages", "map_port -> map", wait=1500)
+        view_keys(MAPVIEW, "map")
+        step("key m", PORTVIEW, "messages", "map_port -> map", wait=1500)
+        step("key m", MAPVIEW, "messages", "map_port -> map", wait=1500)
+        step("key m", PORTVIEW, "messages", "map_port -> map", wait=1500)
+        # A trip to Merida, without a traveller on the way.
+        step("key m", MAPVIEW, "messages", "map_port -> map", wait=1500)
+        s.append("lua LBuilding:ByName('travel').encounterOdds = 0\nmove 164 187\nwait 100\nmove 165 188\nwait 300\n"
+                 "click 165 188\nwait 200\n")
+        step("key m", MAPVIEW, "messages", wait=100)
+        step("key i", MAPVIEW, "inventory", "inventory -> inventory", wait=100)
+        step("key r", MAPVIEW, "inventory", wait=100)
+        step("key q", MAPVIEW, "messages", "quest_log -> messages", wait=100)
+        s.append("expect-window ui/portview.lua 20000\n")
+    else:
+        step("key m", PORTVIEW, "factories")
+        step("click 178 542", MAPVIEW, "factories", wait=1500)
+        view_keys(MAPVIEW, "map")
+        step("key m", MAPVIEW, "factories")
+        # The ledger's recipe button: Escape leaves the book open, as in the original.
+        step("click 103 562", BOOK, "factories", wait=1500)
+        step("key Escape", BOOK, "factories")
+    s.append("quit\n")
+    return "".join(s), states, presses
+
+
+def top_state(block):
+    """The top modal's script and the ledger tab that is on in it, from one window dump."""
+    top = re.split(r'(?=^  Modal ")', block, flags=re.M)[-1]
+    m = re.match(r'  Modal "[^"]*" .*? script="([^"]*)"', top)
+    tabs = re.findall(r'^\s*Button "(messages|factories|inventory)" [^\n]* on(?: command)?$', top, flags=re.M)
+    return (m.group(1) if m else None, tabs[0] if tabs else None)
+
+
+def run_keys(tag, on):
+    keyshots = {"%s_%s" % (k, v): os.path.join(a.workdir, "%s_%s_%s.png" % (tag, k, v))
+                for k in ("inventory", "recipes") for v in ("port", "map")}
+    text, expected_states, presses = keys_script(on, keyshots)
+    out = run(tag, text, ["--config", "enhancements=1"] if on else [])
+    blocks = [b for b in re.split(r"(?=^\[windows\] modal depth)", out, flags=re.M) if b.startswith("[windows]")]
+    got = [top_state(b) for b in blocks]
+    if got != expected_states:
+        errors.append("%s: (window, tab) %r, expected %r" % (tag, got, expected_states))
+    if not blocks or not re.search(r'TextEdit "text" [^\n]*label="irqm"', blocks[0]):
+        errors.append("%s: the letters did not arrive in the name field" % tag)
+    lines = re.findall(r"^\[keys\] (\S+ -> \S+)$", out, flags=re.M)
+    if lines != presses:
+        errors.append("%s: key presses %r, expected %r" % (tag, lines, presses))
+    if on:
+        for k, p in keyshots.items():
+            if not os.path.exists(p) or not png_not_black(p):
+                errors.append("%s: the %s screenshot is missing or black" % (tag, k))
+
+
+# Brickhouse Square's factory: Escape on its status dialog, then (switch on) its Change Recipe picker.
+FACTORY_STATE = 'lua local f = LFactory:ByPort("sanfrancisco") print("STATE", "f", gSim.money, f.product.name, f.rate)\n'
+
+
+def run_factory(tag, on):
+    s = SETUP + "click 20 110\nexpect-dump 5000 Factory Setup\nwait 800\ndump\nkey Escape\nwait 1500\ndump\n"
+    if on:
+        s += FACTORY_STATE + "click 160 325\nwait 1500\ndump\nkey Escape\nwait 1500\ndump\n" + FACTORY_STATE.replace('"f"', '"g"')
+    out = run(tag, s + "quit\n", ["--config", "enhancements=1"] if on else [])
+    return out, [top_state(b)[0] for b in re.split(r"(?=^\[windows\] modal depth)", out, flags=re.M) if b.startswith("[windows]")]
+
+
+out_on, stacks_on = run_factory("factory_on", True)
+out_off, stacks_off = run_factory("factory_off", False)
+if stacks_on[:2] != stacks_off[:2] or stacks_off[:1] != [BOOK]:
+    errors.append("Escape on the factory status dialog: %r with the switch on, %r with it off" % (stacks_on[:2], stacks_off[:2]))
+st = states(out_on)
+if stacks_on[2:] != [BOOK, BOOK] or "[keys] escape -> cancel" not in out_on:
+    errors.append("factory: Escape did not press the picker's cancel: %r" % stacks_on)
+if not st.get("f") or st.get("f") != st.get("g"):
+    errors.append("factory: Escape changed the factory or the money: %r, %r" % (st.get("f"), st.get("g")))
+if "recipelist" not in out_on:
+    errors.append("factory: the recipe picker did not open")
+run_keys("keys_on", True)
+run_keys("keys_off", False)
 
 if errors:
     for e in errors:

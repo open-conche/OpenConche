@@ -41,12 +41,13 @@ drawn over the icons and labels), then the toolbar bitmap, then the trophy shelf
 cheat bar are siblings of the Bitmap inside the dialog, so they are above it. `MapScreen` has no children and no `name`.
 
 `StandardUI("map")` (`ui/standard.lua`, builds through `ui/ledger.lua`) is where the three windows that travel disables come from (fact,
-`ui/ledger.lua:54,56,58`): `Button{ name="map", graphics=mapButtonGraphics, x=133, y=122, command=<5th local, not read> }`,
+`ui/ledger.lua:54,56,58`): `Button{ name="map", graphics=mapButtonGraphics, x=133, y=122, command=<by screen, below> }`,
 `Button{ name="recipe", x=58, y=142, command=<closure> }` and `Button{ name="pause", x=0, y=122, command=<closure> }`; ledger display
 Texts named `money`, `rank`, `time`, `score` (`ledger.lua:17-20`), the tab area, and `map_disable`, `recipe_disable`, `menu_disable`
 backdrops (`ledger.lua:42-44`). On the map screen (`gCurrentLedgerScreen == "map"`) the `map` button gets a different command from the one
-on the port screen (`ledger.lua:48-51`; the map button on the port screen runs `bsutil.AutoSave` then `SwapToModal("ui/map.lua")`,
-`ledger.lua:32` region; not decoded further here). Any money/date display on the map is therefore the standard ledger, not map code.
+on the port screen (`ledger.lua:48-51`): on the port `bsutil.AutoSave()` then `SwapToModal("ui/map.lua")` (`:30-33`), on the map
+`bsutil.AutoSave()` then `SwapToModal("ui/portview.lua")` (`:35-38`). The buttons `map`, `recipe` and `pause` are built only for the
+screens `"map"` and `"port"`, so a dialog's ledger has the tabs but not them (`:48`). Any money/date display on the map is therefore the standard ledger, not map code.
 Inference: nothing in `Simulator:Tick` calls `UpdateStandardUI` (the constants of `Simulator.Tick`, `sim.lua:534`, do not name it), so the
 `time` text on the map screen does not advance during the trip; it refreshes when the port view is built after arrival. Unverified in the
 running game.
@@ -442,7 +443,7 @@ Settled or decided while implementing:
 * The exact meaning of the leading `#` in the popup's first line (`"#" .. GetString(name)`).
 * The sheet registration placement of the vehicles (regx/regy are in the XML; the exact draw offset applied by the draw call `00401ec0` is inference, as for `SimpleAnimation`), and whether dots are drawn centred or by their top-left corner (inference: centred, like stills).
 * The `WindowAnim` mechanism's effect on `PauseTravel` is read from code (owner pointer cleared) and from the Lua usage; not observed in a running game.
-* What the `command` of the ledger's `map` button does on the map screen itself (`ui/ledger.lua:48-51`), and whether any ledger text changes during a trip.
+* Whether any ledger text changes during a trip.
 * Behaviour when the window is destroyed during a trip (e.g. quit to menu): the destructor (`004172f0`) does not touch `DAT_005330a0`, so a mid-trip teardown would leave the gate raised (inference); the Rollover gate is therefore best reset by the engine on game exit.
 * The file existence and content of `<port>_sting.ogg` (not checked in the Lua).
 * Whether `FUN_0042d3e0`'s byte at `+0x27` (set on every update) is a redraw flag (inference only).

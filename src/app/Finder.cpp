@@ -169,6 +169,11 @@ bool loadGameLibrary(GameLibrary& out, std::string& error) {
       out.fixBugs = value != "0";
       continue;
     }
+    if (key.starts_with("key.")) {
+      // The name without the spaces a hand-written line may have before '='; the value as written.
+      out.keys[key.substr(4, key.find_last_not_of(" \t") - 3)] = value;
+      continue;
+    }
     // "<variant>.dir" / "<variant>.assets" for each FinderVariant id.
     for (int i = 0; i < kFinderVariantCount; ++i) {
       const std::string id = kFinderVariants[i].id;
@@ -208,6 +213,7 @@ bool saveGameLibrary(const GameLibrary& library, std::string& error) {
   out << "# OpenConche game library, written by the game finder (docs/design/game-finder.md)\n";
   if (!library.last.empty()) out << "last = " << library.last << "\n";
   if (!library.fixBugs) out << "fixbugs = 0\n";
+  for (const auto& [name, value] : library.keys) out << "key." << name << " = " << value << "\n";
   for (int i = 0; i < kFinderVariantCount; ++i) {
     const auto it = library.entries.find(kFinderVariants[i].id);
     if (it == library.entries.end()) continue;

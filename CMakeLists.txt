@@ -205,6 +205,7 @@ set(CHOCO_ENGINE_SOURCES
   src/script/CoreNatives.cpp
   src/script/Enhancements.cpp
   src/script/Formats.cpp
+  src/script/KeyActions.cpp
   src/script/Loaders.cpp
   src/script/LuaState.cpp
   src/script/LuaStyle.cpp

@@ -10,6 +10,7 @@
 #include "script/Bind.h"
 #include "script/Embedded.h"
 #include "script/GameModule.h"
+#include "script/KeyActions.h"
 #include "script/Loaders.h"
 #include "script/ScriptHost.h"
 #include "ui/Message.h"
@@ -283,12 +284,17 @@ void loadOverlay(ScriptContext& ctx, const std::string& id, std::string_view sha
   // After both files ran cleanly, and before any item texture loads (the cache is made first, the entry script runs later).
   if (gfx::TextureCache* t = ctx.wm.textures()) t->setDetailFolder(readHiresFolder(ctx));
   ctx.log.write("[enhancements] on (" + id + ")");
+  ctx.wm.setKeyHook([&ctx, bindings = readKeyBindings(ctx), escape = readEscapeRule(ctx),
+                     escapeConsumed = false](const ui::KeyEvent& ev) mutable {
+    return pressEscape(escape, escapeConsumed, ctx.wm, ev, ctx.log) || pressBinding(bindings, ctx.wm, ev, ctx.log);
+  });
 }
 
 void shutdownEnhancements(ScriptContext& ctx) {
   ctx.wm.setWheelHook({});
   ctx.wm.setCommandHook({});
   ctx.wm.setTextLimitHook({});
+  ctx.wm.setKeyHook({});
   clearHiresFolder(ctx);
 }
 

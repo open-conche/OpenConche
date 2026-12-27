@@ -8,6 +8,8 @@ namespace choco::ui {
 struct KeyEvent {
   std::string name;
   bool shift = false, ctrl = false, alt = false;
+  bool gui = false;     // Cmd on macOS, Win on Windows
+  bool repeat = false;  // an OS auto-repeat of a held key
 };
 
 // One input event from the platform layer, already in logical (800x600) coordinates. `inArea` is false when the

@@ -8,6 +8,24 @@
 -- scaled up (docs/design/hires-items.md). Read by the engine after this file ran cleanly.
 Enhance.hiresFolder = "item"
 
+-- The buttons the bound keys press (docs/design/keybinds.md). There is no quest log: its key shows the Messages tab.
+Enhance.keyButtons = {
+	inventory = { "inventory" },
+	recipes = { "recipe" },
+	quest_log = { "messages" },
+	map_port = { "map" },
+	factory_status = { "factories" },
+	-- The two buttons of a popup. A quest may name its own, after the words on the button.
+	yes = { "yes", "accept", "absolutely", "certainly", "iagree", "iwill", "sure", "takeit", "yesplease", "youcan" },
+	no = { "no", "reject", "never", "notnow" },
+}
+
+-- Escape presses the recipe book's Cancel, in both its modes; ui/dialog.lua is shared, so the list window tells the book.
+Enhance.escapeCloses = { window = "recipelist", button = "cancel" }
+
+-- The recipe key closes the book again. Inventory and Messages are ledger tabs: nothing to close.
+Enhance.keyCloses = { recipes = Enhance.escapeCloses }
+
 local MAX_QUANTITY = 9999
 
 -- Read by the native SimpleAnimation when it is built: port animations keep running under a dialog.

@@ -7,6 +7,24 @@
 -- scaled up (docs/design/hires-items.md). Read by the engine after this file ran cleanly.
 Enhance.hiresFolder = "item"
 
+-- The buttons the bound keys press (docs/design/keybinds.md). There is no quest log: its key shows the Messages tab.
+Enhance.keyButtons = {
+	inventory = { "btn_inventory" },
+	recipes = { "recipe" },
+	quest_log = { "btn_messages" },
+	map_port = { "to_map", "to_port" },
+	factory_status = { "btn_factories" },
+	-- The two buttons of a yes/no or accept/reject popup.
+	yes = { "yes", "accept" },
+	no = { "no", "reject" },
+}
+
+-- Escape presses the recipe book's Close, which has no name.
+Enhance.escapeCloses = { window = "recipe_type", label = "close" }
+
+-- The recipe key closes the book again. Inventory and Messages are ledger tabs: nothing to close.
+Enhance.keyCloses = { recipes = Enhance.escapeCloses }
+
 -- The ledger's money counts in 20 steps of 50 ms (as Chocolatier 3's) where the original takes 7 steps of 100 ms.
 Enhance.smoothMoney = true
 

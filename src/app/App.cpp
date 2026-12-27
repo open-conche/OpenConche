@@ -37,6 +37,7 @@
 #include "platform/UserDir.h"
 #include "platform/Window.h"
 #include "script/AudioBridge.h"
+#include "script/KeyActions.h"
 #include "script/ScriptHost.h"
 #include "ui/VolumeSliders.h"
 
@@ -646,6 +647,7 @@ int Session::setup() {
       std::string libraryError;
       loadGameLibrary(library, libraryError);
       scriptConfig.set("fixbugs", library.fixBugs ? "1" : "0");
+      script::applyKeyOverrides(library.keys, scriptConfig, scriptLog);
       // The enhancements switch (docs/design/enhancements.md section 1) is the booted variant's own: found by the
       // variant the finder booted (a plain --assets run: by the assets folder), on for a game the library does not hold.
 #ifdef __EMSCRIPTEN__
@@ -802,7 +804,7 @@ void Session::routeInput(const platform::InputEvent &e) {
   in.y = e.y;
   in.inArea = e.inArea;
   in.button = e.button;
-  in.key = {e.key, e.shift, e.ctrl, e.alt};
+  in.key = {e.key, e.shift, e.ctrl, e.alt, e.gui, e.repeat};
   switch (e.type) {
   case T::MouseMove:
     in.type = ui::InputEvent::Type::MouseMove;

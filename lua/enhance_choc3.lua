@@ -7,6 +7,27 @@
 -- scaled up (docs/design/hires-items.md). Read by the engine after this file ran cleanly.
 Enhance.hiresFolder = "items"
 
+-- The buttons the bound keys press (docs/design/keybinds.md).
+Enhance.keyButtons = {
+	inventory = { "inventory" },
+	recipes = { "recipes" },
+	quest_log = { "quest_log" },
+	map_port = { "port_map", "map_port" },
+	-- The two buttons of a yes/no or accept/reject popup.
+	yes = { "yes", "accept" },
+	no = { "no", "reject" },
+}
+
+-- Escape presses the recipe book's OK. Opened to select a recipe it has none, and its own Cancel answers Escape.
+Enhance.escapeCloses = { window = "recipebook", button = "ok" }
+
+-- The key that opened a popup closes it again, by its OK.
+Enhance.keyCloses = {
+	inventory = { window = "inventory", button = "ok" },
+	recipes = Enhance.escapeCloses,
+	quest_log = { window = "questlog", button = "ok" },
+}
+
 local kMaxCount = 9999999
 
 -- The register popup's quantity: the wheel adds the notches to `count` (never below 0) the way typing changes it, so
