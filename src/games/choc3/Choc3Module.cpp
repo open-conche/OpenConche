@@ -58,6 +58,9 @@ class Choc3Module : public script::GameModule {
   std::string defaultUserLeaf(const assets::AssetFS& fs) const override {
     return fs.exists("community/account.lua") ? std::string("Chocolatier3") : std::string("Chocolatier3-Vanilla");
   }
+  std::string launcherUserLeaf(const assets::AssetFS& fs) const override {
+    return fs.exists("community/account.lua") ? std::string("Chocolatier3-Reforged") : std::string("Chocolatier3");
+  }
   std::unique_ptr<const audio::EventTable> makeAudioEvents(const assets::AssetFS& fs) const override {
     return choc3::makeAudioEvents(fs);
   }

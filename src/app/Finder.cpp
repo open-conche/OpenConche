@@ -118,7 +118,6 @@ namespace {
 // The engine's own preference folder (OpenConche; docs/design/game-finder.md section 3). One level, exactly where
 // SDL_GetPrefPath would put it on each platform, and the per-game user folders (Chocolatier3 and friends) are
 // subfolders of it (platform::defaultGameUserDir); SDL's (org, app) pair would add a nesting level no one asked for.
-const char* kEngineLeaf = "OpenConche";
 const char* kLibraryFile = "games.cfg";
 
 // Parses `key = value`/`key=value` (no quoting; one space pair around '=' survives). Returns false on no '='.
@@ -132,7 +131,7 @@ bool parseLine(const std::string& line, std::string& key, std::string& value) {
   return true;
 }
 
-std::string engineDir() { return platform::defaultUserDir(kEngineLeaf); }
+std::string engineDir() { return platform::engineDataDir(); }
 
 }  // namespace
 
@@ -141,6 +140,8 @@ bool loadGameLibrary(GameLibrary& out, std::string& error) {
   out.path = engineDir() + "/" + kLibraryFile;
   std::ifstream in(platform::pathFromUtf8(out.path), std::ios::binary);
   if (!in.is_open()) {
+    // Under a launcher the engine reads nothing outside the launcher's folder, so there is nothing to migrate.
+    if (!platform::launcherDataDir().empty()) return true;
     // An earlier finder wrote ChocolatierEngine/finder.txt; such a file migrates here.
     const std::string oldPath = platform::defaultUserDir("ChocolatierEngine") + "/finder.txt";
     std::ifstream old(platform::pathFromUtf8(oldPath), std::ios::binary);
@@ -542,6 +543,9 @@ FinderOutcome runGameFinder(Options& o, std::string& why, const FinderHost& host
   const gfx::text::TextLayout addLabel = makeText("+ ADD GAME", 13, kGold, 160, 14, true);
   const gfx::text::TextLayout addHover = makeText("<u>+ ADD GAME</u>", 13, kGold, 160, 14, true);
   const auto contextMessage = [&]() {
+    // Under a launcher (docs/design/launchers.md) every run that names no game comes here: nothing launches by itself.
+    if (!platform::launcherDataDir().empty())
+      return std::string("Select a game to play. In a game, press Ctrl+Shift+G or click the badge to choose another.");
     std::string msg =
         "Select a game to get started. Your choice will be remembered and launched automatically next time.";
     if (const FinderVariant* last = findFinderVariant(library.last)) {

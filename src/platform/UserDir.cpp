@@ -65,6 +65,23 @@ std::string defaultGameUserDir(const std::string& leaf) {
 
 namespace choco::platform {
 
+std::string launcherDataDir() { return env("RECOMPLAUNCHER_DATA"); }
+
+std::string engineDataDir() {
+  const std::string data = launcherDataDir();
+  return data.empty() ? defaultUserDir("OpenConche") : data;
+}
+
+std::string gameDataDir(const std::string& leaf) {
+  const std::string data = launcherDataDir();
+  if (data.empty()) return defaultGameUserDir(leaf);
+#ifdef _WIN32
+  return data + "\\" + leaf;
+#else
+  return data + "/" + leaf;
+#endif
+}
+
 std::string executableDir() {
   const char* p = SDL_GetBasePath();
   return p ? std::string(p) : std::string();

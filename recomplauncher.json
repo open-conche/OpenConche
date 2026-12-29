@@ -1,0 +1,203 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "OpenConche",
+  "repo": "open-conche/OpenConche",
+  "inputs": [
+    {
+      "id": "choc1",
+      "label": "Your installed copy of Chocolatier",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ]
+    },
+    {
+      "id": "choc2",
+      "label": "Your installed copy of Chocolatier 2: Secret Ingredients",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ]
+    },
+    {
+      "id": "choc3",
+      "label": "Your installed copy of Chocolatier: Decadence by Design",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ]
+    },
+    {
+      "id": "greatcc",
+      "label": "Your installed copy of The Great Chocolate Chase: A Chocolatier Twist",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ]
+    }
+  ],
+  "start": {
+    "program": [
+      "openconche.exe",
+      "OpenConche.app",
+      "openconche"
+    ]
+  },
+  "games": [
+    {
+      "id": "choc1",
+      "name": "Chocolatier",
+      "args": [
+        "--variant",
+        "choc1",
+        "--install-dir",
+        "{input:choc1}"
+      ],
+      "inputs": [
+        "choc1"
+      ],
+      "opens": "game",
+      "saves": [
+        "{data}/Chocolatier1"
+      ]
+    },
+    {
+      "id": "choc2",
+      "name": "Chocolatier 2: Secret Ingredients",
+      "args": [
+        "--variant",
+        "choc2",
+        "--install-dir",
+        "{input:choc2}"
+      ],
+      "inputs": [
+        "choc2"
+      ],
+      "opens": "game",
+      "saves": [
+        "{data}/Chocolatier2"
+      ]
+    },
+    {
+      "id": "choc3",
+      "name": "Chocolatier: Decadence by Design",
+      "args": [
+        "--variant",
+        "choc3",
+        "--install-dir",
+        "{input:choc3}"
+      ],
+      "inputs": [
+        "choc3"
+      ],
+      "opens": "game",
+      "saves": [
+        "{data}/Chocolatier3"
+      ]
+    },
+    {
+      "id": "greatcc",
+      "name": "The Great Chocolate Chase: A Chocolatier Twist",
+      "args": [
+        "--variant",
+        "greatcc",
+        "--install-dir",
+        "{input:greatcc}"
+      ],
+      "inputs": [
+        "greatcc"
+      ],
+      "opens": "game",
+      "saves": [
+        "{data}/GreatChocolateChase"
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "display",
+      "label": "Display",
+      "in": "args",
+      "choices": [
+        {
+          "label": "Windowed",
+          "args": []
+        },
+        {
+          "label": "Fullscreen",
+          "args": [
+            "--fullscreen"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scale",
+      "label": "Window Size",
+      "help": "How big the window is when the game starts.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "800x600",
+          "args": []
+        },
+        {
+          "label": "1200x900",
+          "args": [
+            "--scale",
+            "1.5"
+          ]
+        },
+        {
+          "label": "1600x1200",
+          "args": [
+            "--scale",
+            "2"
+          ]
+        },
+        {
+          "label": "2400x1800",
+          "args": [
+            "--scale",
+            "3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "enhancements",
+      "label": "Enhancements",
+      "help": "Mouse wheel scrolling, keyboard shortcuts and sharper item icons in the Chocolatier games.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "On",
+          "args": [
+            "--config",
+            "enhancements=1"
+          ]
+        },
+        {
+          "label": "Off",
+          "args": [
+            "--config",
+            "enhancements=0"
+          ]
+        }
+      ]
+    }
+  ],
+  "system": {
+    "linux": {
+      "glibc": "2.35"
+    }
+  },
+  "exit_codes": {
+    "20": "We can't find this game in that folder. Choose the folder that has the game's files in it."
+  }
+}

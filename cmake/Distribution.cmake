@@ -58,6 +58,8 @@ endif()
 configure_file("${CMAKE_SOURCE_DIR}/packaging/README.txt.in" "${CMAKE_BINARY_DIR}/packaging/README.txt" @ONLY)
 install(TARGETS openconche RUNTIME DESTINATION . COMPONENT dist BUNDLE DESTINATION . COMPONENT dist)
 install(FILES "${CMAKE_SOURCE_DIR}/LICENSE" DESTINATION . RENAME LICENSE.txt COMPONENT dist)
+# What RecompLauncher and Quiver read, at the top of the archive next to the program (docs/design/launchers.md).
+install(FILES "${CMAKE_SOURCE_DIR}/recomplauncher.json" DESTINATION . COMPONENT dist)
 install(FILES "${CMAKE_SOURCE_DIR}/packaging/THIRD_PARTY.txt" "${CMAKE_BINARY_DIR}/packaging/README.txt" DESTINATION .
         COMPONENT dist)
 

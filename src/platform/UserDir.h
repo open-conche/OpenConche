@@ -17,6 +17,17 @@ std::string defaultUserDir(const std::string& leaf);
 // XDG path), so the games' data never litters the user data root. `leaf` is the profile's `userDirName`.
 std::string defaultGameUserDir(const std::string& leaf);
 
+// Set when RecompLauncher or Quiver starts the engine (RECOMPLAUNCHER_DATA): the one folder they let a game write.
+// Empty otherwise.
+std::string launcherDataDir();
+
+// Where this run keeps the engine's own files (games.cfg): launcherDataDir(), else <defaultUserDir("OpenConche")>.
+std::string engineDataDir();
+
+// Where this run keeps a game's saves unless --userdir says otherwise: <launcherDataDir()>/<leaf> (the leaf as written
+// on every platform, so recomplauncher.json can name it), else defaultGameUserDir(leaf).
+std::string gameDataDir(const std::string& leaf);
+
 // Folder holding the running executable (UTF-8, from SDL_GetBasePath), or empty if unknown.
 std::string executableDir();
 

@@ -314,6 +314,8 @@ struct Session {
  private:
   void pumpWindows();
   void routeInput(const platform::InputEvent &e);
+  // Not for a run another launcher started for one game (--install-dir): switching is that launcher's job.
+  bool switcherAvailable() const { return kSwitcherAvailable && o.installDir.empty(); }
   void openSwitcher();
   void drawBadge(bool visible);
   bool viewOnTop();
@@ -374,7 +376,18 @@ int preflight(Options &o) {
     std::fflush(stdout);
     return rc;  // 0: playable (the probe is exit-only), 3: nothing playable
   }
-  if (o.noAssets) {
+  if (!o.variant.empty()) {
+    // --variant/--install-dir (docs/design/launchers.md): another launcher already asked the player for the folder.
+    const FinderVariant* variant = findFinderVariant(o.variant);
+    if (finderPick(o, *variant, o.installDir) != 0) {
+      // No message box: the launchers capture the output, and show recomplauncher.json's text for this exit code.
+      if (o.installDir.empty())
+        diag::err("No --install-dir for %s.\n", variant->title);
+      else
+        diag::err("Can't find %s in '%s'.\n", variant->title, o.installDir.c_str());
+      return kExitWrongInstall;
+    }
+  } else if (o.noAssets) {
     diag::err("--no-assets: showing the test scene\n");
   } else if (o.assetsDir.empty()) {
     // docs/design/game-finder.md section 1: --finder (the explicit re-pick), the saved choice, then the launcher
@@ -398,7 +411,9 @@ int preflight(Options &o) {
     } else if (!isAutomatedRun(o)) {
       // No config file, or a stale one: the launcher. Automated runs skip it AND the library, so they never
       // depend on the machine's home directory.
-      if (!savedFinderChoice(o)) {
+      // Under a launcher a run that names no game never starts the last one: the player pressed a particular game there,
+      // or asked for this window (docs/design/launchers.md).
+      if (!platform::launcherDataDir().empty() || !savedFinderChoice(o)) {
         std::string why;
         const FinderOutcome oc = runGameFinder(o, why);
         if (oc == FinderOutcome::Failed) {
@@ -444,8 +459,9 @@ int Session::setup() {
     gameModule = &games::detectGame(*assetFs, o.game, gameWhy);
     diag::out("[game] %s (%s)\n", gameModule->profile().id, gameWhy.c_str());
     if (o.userDir.empty()) {
-      o.userDir = platform::defaultGameUserDir(
-          gameModule->defaultUserLeaf(*assetFs).c_str());
+      o.userDir = platform::gameDataDir(platform::launcherDataDir().empty()
+                                            ? gameModule->defaultUserLeaf(*assetFs)
+                                            : gameModule->launcherUserLeaf(*assetFs));
       assetFs->setUserRoot(o.userDir);
     }
     diag::out("[assets] %s (%zu files), user dir %s\n", o.assetsDir.c_str(),
@@ -754,7 +770,7 @@ int Session::setup() {
   startTicks = SDL_GetTicks();
   if (o.fps && !o.headless)
     meter.toggle();
-  if (!o.headless && kSwitcherAvailable) {
+  if (!o.headless && switcherAvailable()) {
     using namespace gfx::text;
     TextStyle ts;
     ts.font = badgeFonts.builtin();
@@ -901,7 +917,7 @@ void Session::step() {
   // The badge is a welcome strip: gone (and inert) in any frame after kBadgeVisibleMs of the run. Headless
   // never draws it; its hit test stays active regardless of script time on purpose (check_switcher drives the
   // switcher chain through it), while windowed the badge is only clickable while it is on screen.
-  const bool badgeLive = kSwitcherAvailable && (o.headless || nowMs < kBadgeVisibleMs);
+  const bool badgeLive = switcherAvailable() && (o.headless || nowMs < kBadgeVisibleMs);
   if (windowManager)
     windowManager->setNowMs(
         nowMs); // modal clocks pause and start against this
@@ -987,7 +1003,7 @@ void Session::step() {
       diag::logInput(false, "[input] key %s\n", e.key.c_str());
       if (e.key == kSwitchKey && (e.ctrl || e.gui) && e.shift) {
         // Never reaches the game (the shifted games read no such chord).
-        if (!e.repeat && kSwitcherAvailable) openSwitcher();
+        if (!e.repeat && switcherAvailable()) openSwitcher();
         break;
       }
       if (e.key == kFpsKey && (e.ctrl || e.gui) && e.shift) {

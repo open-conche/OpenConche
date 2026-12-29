@@ -206,6 +206,11 @@ public:
   virtual std::string defaultUserLeaf(const assets::AssetFS &) const {
     return profile().userDirName;
   }
+  // The leaf under a launcher's data folder (docs/design/launchers.md). There are no earlier saves to find there, so a
+  // game may name it more plainly than the folder it has in the user's profile.
+  virtual std::string launcherUserLeaf(const assets::AssetFS &fs) const {
+    return defaultUserLeaf(fs);
+  }
   // Sounds the app decodes ahead on a worker in windowed runs, beyond the event
   // table's own.
   virtual std::vector<audio::SoundCache::Request> prefetch() const {

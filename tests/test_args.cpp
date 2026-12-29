@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -226,4 +227,38 @@ TEST_CASE("--version names the engine and the build's version") {
   CHECK(v.size() > std::string("openconche \n").size());
   CHECK(v.back() == '\n');
   CHECK(choco::app::usageText().rfind(v, 0) == 0);  // --help opens with the same line
+}
+
+TEST_CASE("--variant and --install-dir go together and replace the other ways to name a game") {
+  auto r = parseArgs({"--variant", "choc2", "--install-dir", "somewhere"});
+  REQUIRE(r.ok());
+  CHECK(r.options.variant == "choc2");
+  CHECK(r.options.installDir == "somewhere");
+  CHECK(parseArgs({"--variant", "choc2"}).ok());  // no folder to give: App ends it with the wrong-folder exit
+  CHECK_FALSE(parseArgs({"--install-dir", "x"}).ok());
+  CHECK_FALSE(parseArgs({"--variant", "choc2", "--assets", "a"}).ok());
+  CHECK_FALSE(parseArgs({"--variant", "nope", "--install-dir", "x"}).ok());
+  CHECK_FALSE(parseArgs({"--variant", "choc2", "--install-dir", "x", "--assets", "a"}).ok());
+  CHECK_FALSE(parseArgs({"--variant", "choc2", "--install-dir", "x", "--game", "choc2"}).ok());
+  CHECK_FALSE(parseArgs({"--variant", "choc2", "--install-dir", "x", "--finder"}).ok());
+}
+
+TEST_CASE("RECOMPLAUNCHER_DATA holds the engine's files and every game's saves") {
+  const auto set = [](const char* v) {
+#ifdef _WIN32
+    _putenv_s("RECOMPLAUNCHER_DATA", v);
+#else
+    if (*v) setenv("RECOMPLAUNCHER_DATA", v, 1);
+    else unsetenv("RECOMPLAUNCHER_DATA");
+#endif
+  };
+  set("data");
+  const std::string engine = choco::platform::engineDataDir();
+  const std::string game = choco::platform::gameDataDir("Chocolatier2");
+  set("");
+  CHECK(engine == "data");
+  // The leaf keeps its case on every platform: recomplauncher.json lists these folders.
+  CHECK((game == "data/Chocolatier2" || game == "data\\Chocolatier2"));
+  CHECK(choco::platform::gameDataDir("Chocolatier2") == choco::platform::defaultGameUserDir("Chocolatier2"));
+  CHECK(choco::platform::engineDataDir() == choco::platform::defaultUserDir("OpenConche"));
 }

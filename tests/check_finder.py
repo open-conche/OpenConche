@@ -65,6 +65,14 @@ def main():
     if "CHOC2" in roots:
         run(args.openconche, ["--pick-game", "choc2", "--pick-dir", roots["CHOC2"]], args.workdir, 0,
             ["[finder] variant choc2, assets"], "choc2 install root")
+    # What a launcher passes (docs/design/launchers.md): the game boots from the install folder, and another game's
+    # folder ends the run instead of showing the finder.
+    run(args.openconche, ["--variant", "choc3", "--install-dir", roots["VANILLA3"], "--headless", "--frames", "1"],
+        args.workdir, 0, ["[finder] variant choc3, assets", "[game] choc3"], "launch choc3 from its install folder")
+    run(args.openconche, ["--variant", "choc3-reforged", "--install-dir", roots["VANILLA3"], "--headless", "--frames", "1"],
+        args.workdir, 20, ["Can't find"], "launch refused on the wrong folder")
+    run(args.openconche, ["--variant", "choc3", "--headless", "--frames", "1"], args.workdir, 20,
+        ["No --install-dir"], "launch refused with no folder")
     run(args.openconche, ["--pick-game", "choc2", "--pick-dir", "/no/such/folder"], args.workdir, 3,
         ["[finder] no playable folder"], "a missing folder")
     r = subprocess.run([args.openconche, "--pick-game", "dd2", "--userdir", os.path.join(args.workdir, "user-bad")],
@@ -85,6 +93,16 @@ def main():
         with open(os.path.join(home, sub, "games.cfg"), "w") as f:
             f.write(cfg)
     env = dict(os.environ, HOME=home, XDG_DATA_HOME=os.path.join(home, "xdg"), APPDATA=os.path.join(home, "appdata"))
+    # Under a launcher the library lives in RECOMPLAUNCHER_DATA, and the one in the usual place is left alone.
+    data = os.path.join(args.workdir, "launcher-data")
+    r = subprocess.run([args.openconche, "--add-game", roots["VANILLA3"]], capture_output=True, text=True,
+                       env=dict(env, RECOMPLAUNCHER_DATA=data))
+    written = os.path.join(data, "games.cfg")
+    untouched = open(os.path.join(home, "appdata", "OpenConche", "games.cfg")).read() == cfg
+    if r.returncode == 0 and os.path.isfile(written) and "choc3.dir" in open(written).read() and untouched:
+        print("ok   RECOMPLAUNCHER_DATA holds the library")
+    else:
+        fails.append("launcher library: exit %d, output: %s" % (r.returncode, (r.stdout + r.stderr)[-800:]))
     r = subprocess.run([args.openconche, "--headless", "--frames", "1",
                         "--userdir", os.path.join(args.workdir, "user-planted")],
                        capture_output=True, text=True, env=env)

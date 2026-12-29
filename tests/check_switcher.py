@@ -6,6 +6,8 @@ first cut of the chord dead), (2) the Cmd variant (macOS users: KMOD_GUI surface
 behave exactly like ctrl), (3) a click in the OpenConche badge's rect (the badge itself is a windowed-only draw;
 the hit test is active headless on purpose, so this chain is testable). Boots vanilla to the menu first, so the
 game - not the launcher - is what would receive the chord without this working.
+
+A second run starts the same game with --variant/--install-dir, as another launcher does: no entry point may work.
 """
 import argparse, os, shutil, subprocess, sys
 
@@ -44,6 +46,16 @@ n_guard = out.count(guard)
 if n_guard != 3:
     errors.append("expected the switcher guard %d times (ctrl chord, cmd chord, badge click), got %d - "
                   "alt+shift+g must not count: %r" % (3, n_guard, out[-1500:]))
+# Started by another launcher for one game: the chords and the badge's rect all reach nothing.
+r = subprocess.run([a.openconche, "--headless", "--variant", "choc3",
+                    "--install-dir", os.path.dirname(os.path.abspath(a.assets)),
+                    "--userdir", os.path.join(a.workdir, "user-launched"), "--script", script],
+                   cwd=a.workdir, capture_output=True, text=True, timeout=120)
+out = r.stdout + r.stderr
+if r.returncode != 0 or "[finder] variant choc3, assets" not in out or "ok expect-window ui/mainmenu.lua" not in out:
+    errors.append("--install-dir run: exit %d, tail %r" % (r.returncode, out[-800:]))
+if guard in out:
+    errors.append("--install-dir run: the switcher must be off, but it was reached")
 if errors:
     print("FAIL:\n  " + "\n  ".join(errors))
     sys.exit(1)

@@ -63,6 +63,7 @@ JPEG only, from nothings/stb commit 31c1ad37456438565541f4919958214b6e762fb4) de
                 [--display-size WxH] [--script file] [--screenshot path] [--log-unimplemented file] [--frames n]
                 [--dump-windows] [--config key=value] [--log file] [--log-input] [--cheatmode] [--run file.lua]
                 [--import-prefs prefs.dat [--import-into-default]] [--no-file-cache]
+                [--variant id --install-dir folder]
 
 - `--scale n` (1 to 8, fractions allowed: `--scale 1.5` is 1200x900, `--scale 2` is 1600x1200) sets the window size at start; if it plus the window frame does not fit the usable desktop the next whole number down that fits is used and logged.
   The window is resizable (minimum 800x600) and the 800x600 picture is letterboxed to whatever size it gets and text is rasterised again at the
@@ -81,6 +82,7 @@ JPEG only, from nothings/stb commit 31c1ad37456438565541f4919958214b6e762fb4) de
   with `--frames n`, otherwise after the first frame. PNGs are the full output including bars.
 - `--frames n` quits after n frames.
 - `--no-assets` skips the default search below and shows the test scene (a one-line message on stderr); combined with `--assets` it is a usage error (exit 2).
+- `--variant <id> --install-dir <folder>` boots one game from its install folder or Mac `.app`, with no launcher and no switcher. `recomplauncher.json` passes them; `RECOMPLAUNCHER_DATA` moves `games.cfg` and the saves (`docs/design/launchers.md`).
 - `--assets` is the game data. Without it, an interactive run boots the launcher's saved choice (`OpenConche/games.cfg`, see docs/design/game-finder.md) or shows the game launcher when there is none; an automated/headless run never opens a dialog (and never reads the machine's library), warns on stderr and shows the test scene. A bad `--assets` directory exits 2 with a message. `--userdir` defaults to
   `~/Library/Application Support/OpenConche/Chocolatier3` (macOS), `%APPDATA%\OpenConche\Chocolatier3` (Windows) or `$XDG_DATA_HOME/openconche/chocolatier3`; it is created only by the first write to a `user:` path.
   `--log-unimplemented file` writes `name<TAB>count` for every stubbed native that was called, most frequent first, at exit.

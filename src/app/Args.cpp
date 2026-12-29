@@ -182,6 +182,14 @@ ParseResult parseArgs(const std::vector<std::string>& args) {
     else if (a == "--no-file-cache") o.fileCache = false;
     else if (a == "--no-vsync") o.vsync = false;
     else if (a == "--finder") o.finder = true;
+    else if (a == "--variant") {
+      if (!value(o.variant)) return r;
+      if (!findFinderVariant(o.variant)) {
+        r.error = "--variant must be choc1, choc2, choc3, choc3-reforged or greatcc, got '" + o.variant + "'";
+        r.shortError = true;
+        return r;
+      }
+    } else if (a == "--install-dir") { if (!value(o.installDir)) return r; }
     else if (a == "--add-game") { if (!value(o.addGame)) return r; }
     else if (a == "--pick-game") {
       if (!value(o.pickGame)) return r;
@@ -205,6 +213,13 @@ ParseResult parseArgs(const std::vector<std::string>& args) {
     }
   }
   if (o.noAssets && !o.assetsDir.empty()) r.error = "--no-assets conflicts with --assets";
+  // A lone --variant is allowed: a launcher with no folder to give drops --install-dir, and the run ends as for a
+  // wrong folder, with a message the launcher can show.
+  if (r.error.empty() && o.variant.empty() && !o.installDir.empty())
+    r.error = "--install-dir needs --variant";
+  if (r.error.empty() && !o.variant.empty() &&
+      (o.noAssets || o.finder || !o.assetsDir.empty() || !o.game.empty() || !o.pickGame.empty()))
+    r.error = "--variant conflicts with --assets, --game, --no-assets, --finder and --pick-game";
   if (!o.pickGame.empty() &&
       (o.pickDir.empty() || (!o.scriptFile.empty() || o.frames > 0 || !o.screenshotPath.empty())))
     r.error = "--pick-game <variant> --pick-dir <folder> is a finder probe: it needs --pick-dir and no other automated flags";
@@ -268,6 +283,9 @@ std::string usageText() {
          "  --no-assets                skip the default game-data search and show the test scene\n"
          "  --assets <dir>             game data (default: the launcher's saved choice; without one, interactive runs\n"
          "                             show the game launcher, automated runs the test scene)\n"
+         "  --variant <id>             with --install-dir: play choc1, choc2, choc3, choc3-reforged or greatcc from its\n"
+         "  --install-dir <folder>     install folder (or Mac .app), with no launcher and no game switcher; for\n"
+         "                             launchers such as RecompLauncher. Exit 20 when the folder holds another game\n"
          "  --finder                   show the game finder: pick a game on the banner, then its folder in the OS picker\n"
          "                             (the first launch shows it when nothing is found; the choice is saved)\n"
          "  --add-game <folder>        add the game in <folder> to the launcher's list (no window), then exit; for systems\n"

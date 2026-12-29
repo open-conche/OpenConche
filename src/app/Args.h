@@ -9,6 +9,10 @@
 
 namespace choco::app {
 
+// --install-dir names a folder that does not hold the --variant game. recomplauncher.json's `exit_codes` has the same
+// number; the launchers' guide reserves 3, 5 and 9 for crashes.
+inline constexpr int kExitWrongInstall = 20;
+
 struct Options {
   std::string assetsDir;
   std::string userDir;  // empty = the detected game's default folder
@@ -38,6 +42,8 @@ struct Options {
   std::optional<std::uint32_t> seed;  // --seed; unset = 1 when headless, random otherwise
   std::string importPrefs;  // --import-prefs: copy of an original prefs.dat to import into --userdir, then exit
   bool importIntoDefault = false;  // --import-into-default: allow the import to target the default user folder
+  std::string variant;     // --variant <id>: with --install-dir, boot that game from its install folder
+  std::string installDir;  // --install-dir <folder>: an install folder or .app; no launcher and no switcher
   bool finder = false;  // --finder: show the game finder (overrides the saved choice and the asset search)
   std::string addGame;   // --add-game <folder>: register the game in <folder> in the launcher's list, then exit
   std::string pickGame;  // --pick-game <variant>: run the finder's validation headless, then exit
