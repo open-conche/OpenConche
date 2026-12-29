@@ -1,0 +1,31 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Chocolatier",
+  "system": [
+    "PC (Windows)",
+    "Mac"
+  ],
+  "type": "port",
+  "project": "OpenConche",
+  "status": "released",
+  "targets": [
+    "Windows",
+    "macOS",
+    "Linux"
+  ],
+  "toolchain": "SDL3",
+  "approach": "New C++20 engine that runs the original game's scripts and assets unchanged",
+  "started": "2026-11-01",
+  "maintainers": [
+    {
+      "name": "open-conche",
+      "link": "https://github.com/open-conche/"
+    }
+  ],
+  "links": [
+    {
+      "url": "https://github.com/open-conche/OpenConche/releases/latest",
+      "label": "Download"
+    }
+  ]
+}
