@@ -96,6 +96,8 @@ bool isAutomatedRun(const Options& o) {
          o.dumpWindows || !o.logUnimplementedFile.empty() || o.noAssets || !o.pickGame.empty();
 }
 
+std::string importDefaultUserDir() { return platform::defaultGameUserDir("Chocolatier3-Vanilla"); }
+
 ParseResult parseArgs(const std::vector<std::string>& args) {
   ParseResult r;
   Options& o = r.options;
@@ -225,12 +227,17 @@ ParseResult parseArgs(const std::vector<std::string>& args) {
     r.error = "--pick-game <variant> --pick-dir <folder> is a finder probe: it needs --pick-dir and no other automated flags";
   if (r.error.empty() && o.finder && o.noAssets)
     r.error = "--finder conflicts with --no-assets";
-  // --import-prefs is a Chocolatier 3 command, so "the default" here is that game's folder.
+  // The Chocolatier 3 profile's folder: Reforged's, and as much a real profile as the original's.
   const std::string choc3Default = platform::defaultGameUserDir(games::findModule("choc3")->profile().userDirName);
   if (r.error.empty() && !o.help && !o.version) {
-    const std::string def = choc3Default;
+    const std::string def = importDefaultUserDir();
     if (o.importIntoDefault && o.importPrefs.empty()) {
       r.error = "--import-into-default only makes sense with --import-prefs";
+      r.shortError = true;
+    } else if (!o.importPrefs.empty() && !o.userDir.empty() && samePath(o.userDir, choc3Default)) {
+      // With or without --import-into-default: the original game's players do not belong there.
+      r.error = "--userdir " + o.userDir + " is Chocolatier 3 Reforged's folder, and --import-prefs imports the original "
+                "game. To import into your real profile leave --userdir out and pass --import-into-default";
       r.shortError = true;
     } else if (!o.importPrefs.empty() && !o.importIntoDefault && (o.userDir.empty() || samePath(o.userDir, def))) {
       r.error = "--import-prefs writes into the user folder, so it needs --userdir <dir> other than the default (" + def +

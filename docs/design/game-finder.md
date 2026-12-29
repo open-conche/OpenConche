@@ -217,7 +217,7 @@ library, so it is not an automated run and needs no `--userdir`.
 - `Registry::detectGame`'s two last-resort choc3 fallbacks (unknown `settings.xml` game value: warn and assume; no
   `settings.xml`: the claim pass, then choc3) each log their reason, and `--game` overrides. They are the boot
   chain's only silent choc3 default.
-- `Args`' `choc3Default` for `--import-prefs` is correct by definition (the import is a Chocolatier 3 feature).
+- `--import-prefs` defaults to the original Chocolatier 3's folder (`importDefaultUserDir`, `Chocolatier3-Vanilla`), not the profile's leaf.
 - `GameProfile::mainloop` defaulting to `ui/mainloop.lua` is an SDK default, not a choc3 one (an SDK-3.4 tree
   overrides it; every shipped Chocolatier uses it).
 - `App`'s `modules().front()` pre-detection module is the registry's first registered module, commented as such.

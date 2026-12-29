@@ -402,10 +402,16 @@ TEST_CASE("import command: backup folder names, copies, and flag checks") {
   CHECK_FALSE(parseArgs({"--import-prefs", "p.dat"}).ok());  // default user dir refused
   CHECK(parseArgs({"--import-prefs", "p.dat"}).error.find("--import-into-default") != std::string::npos);
   CHECK(parseArgs({"--import-prefs", "p.dat", "--userdir", dir}).ok());
-  CHECK(parseArgs({"--import-prefs", "p.dat", "--userdir", choco::platform::defaultGameUserDir("Chocolatier3"), "--import-into-default"}).ok());
+  CHECK(parseArgs({"--import-prefs", "p.dat", "--userdir", choco::app::importDefaultUserDir(), "--import-into-default"}).ok());
+  const auto reforged = parseArgs({"--import-prefs", "p.dat", "--userdir", choco::platform::defaultGameUserDir("Chocolatier3"), "--import-into-default"});
+  CHECK_FALSE(reforged.ok());
+  CHECK(reforged.error.find("Reforged") != std::string::npos);
   CHECK(parseArgs({"--import-prefs", "p.dat", "--import-into-default"}).ok());
   CHECK_FALSE(parseArgs({"--import-into-default"}).ok());
   CHECK_FALSE(parseArgs({"--import-prefs", "p.dat", "--userdir", choco::platform::defaultGameUserDir("Chocolatier3")}).ok());
+  // The import goes to the original game's folder, not Reforged's, and both count as real profiles.
+  CHECK(choco::app::importDefaultUserDir() == choco::platform::defaultGameUserDir("Chocolatier3-Vanilla"));
+  CHECK_FALSE(parseArgs({"--import-prefs", "p.dat", "--userdir", choco::app::importDefaultUserDir()}).ok());
 }
 
 TEST_CASE("import flags: never write next to the source or into a PlayFirst folder") {

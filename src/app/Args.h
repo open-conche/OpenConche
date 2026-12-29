@@ -73,6 +73,10 @@ bool samePath(const std::string& a, const std::string& b);
 bool pathInside(const std::string& child, const std::string& parent);
 bool hasPathComponent(const std::string& path, const std::string& name);
 
+// Where --import-prefs writes without --userdir: the original Chocolatier 3's folder. The profile's own leaf,
+// Chocolatier3, is the Reforged tree's (Choc3Module::defaultUserLeaf).
+std::string importDefaultUserDir();
+
 std::string usageText();
 // "openconche <version>\n": the version is CHOCO_VERSION, set from the project version at build time.
 std::string versionText();
