@@ -94,7 +94,8 @@ The fonts render at the real window resolution, here at 2x, while the art stays 
 ## Play
 
 Download a build from the Releases page (or build it yourself: see
-[BUILDING.md](BUILDING.md)) and launch the executable.
+[BUILDING.md](BUILDING.md)) and launch the executable. Building from source is
+also supported on FreeBSD, OpenBSD, NetBSD and DragonFly BSD.
 
 Running `openconche` without `--assets` first shows the **game finder**: a
 launcher screen rendered by the engine itself, where you can start any of the
