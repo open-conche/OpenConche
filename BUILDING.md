@@ -50,6 +50,41 @@ libgl1-mesa-dev libdrm-dev libgbm-dev libasound2-dev libpulse-dev
 libpipewire-0.3-dev libdbus-1-dev libudev-dev`. They are build-time only: the
 shipped binary loads them at run time if present.
 
+On FreeBSD (tried on 14.3, arm64) the same build works with the base system's
+clang. Install the tools and SDL's window libraries as root first: `pkg install
+cmake ninja pkgconf git python3 libX11 libXext libXrandr libXcursor libXi
+libXfixes libXScrnSaver libXtst wayland wayland-protocols libxkbcommon
+libglvnd mesa-libs libdrm`. Sound goes through OSS, which is part of the base system, and
+the launcher's folder dialog needs `zenity` or the desktop portal.
+
+On OpenBSD (tried on 8.0, arm64) the base system's clang and the X sets
+(`xbase`, `xshare`, `xfont`, `xserv`) build it. As root: `pkg_add cmake ninja
+git python%3 zenity`. Sound goes through sndio, which is part of the base
+system.
+
+On NetBSD (tried on 11.1, arm64) the base system's GCC builds it against the
+system's own X11 (the `xbase` and `xcomp` sets). As root, with `PKG_PATH`
+pointing at the binary packages: `pkg_add cmake ninja-build pkgconf git-base
+python313 zenity`. The build puts `/usr/X11R7/lib` and `/usr/pkg/lib` in the
+binary's run path, as SDL loads the window libraries by name at run time. Sound
+goes through `/dev/audio`.
+
+On DragonFly BSD (tried on 6.4.2, x86_64) the base system's GCC 8.3 is too old,
+so build with GCC 13 from packages. As root, upgrade first (on a fresh 6.4.2
+install the newer packages otherwise miss `libssl`): `pkg upgrade`, then `pkg
+install cmake ninja pkgconf git python3 gcc13 libX11 libXext libXrandr
+libXcursor libXi libXfixes libXScrnSaver libXtst wayland wayland-protocols
+libxkbcommon mesa-libs libdrm zenity`. Configure with the run path of GCC 13's
+C++ library, and point CMake at the certificate bundle or its downloads fail to
+verify:
+
+    SSL_CERT_FILE=/usr/local/etc/ssl/cert.pem CC=gcc13 CXX=g++13 \
+        LDFLAGS=-Wl,-rpath=/usr/local/lib/gcc13 cmake -S . -B build -G Ninja
+
+Sound goes through OSS.
+
+`zenity` is only for the launcher's folder dialog.
+
 The engine also builds for the browser with Emscripten (`cmake/Web.cmake`:
 `emcmake cmake ... -DCHOCO_WEB_GAMES="choc3=<assets dir>"`, then the `web`
 target). The result is a static site with the game data packaged in; saves live

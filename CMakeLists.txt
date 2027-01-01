@@ -61,9 +61,19 @@ set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME MATCHES "Linux|BSD|DragonFly")
   # Configure even without X11/Wayland dev packages (headless runs use the dummy driver).
   set(SDL_UNIX_CONSOLE_BUILD ON CACHE BOOL "" FORCE)
+endif()
+if(CMAKE_SYSTEM_NAME MATCHES "^(OpenBSD|NetBSD)$")
+  # Neither kernel executes a binary that carries SDL's .note.dlopen section: OpenBSD skips a note segment over
+  # 1024 bytes and so misses its own note (ENOEXEC); NetBSD says "Cannot execute ELF binary".
+  set(SDL_DLOPEN_NOTES OFF CACHE BOOL "" FORCE)
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "NetBSD")
+  # SDL loads the window libraries by name at run time, and NetBSD's loader searches neither of these on its own:
+  # without them there is no video driver ("x11 not available").
+  add_link_options(-Wl,-rpath,/usr/X11R7/lib -Wl,-rpath,/usr/pkg/lib)
 endif()
 FetchContent_Declare(SDL3
   GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
@@ -152,6 +162,10 @@ function(choco_warnings target)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
       # GCC 12+ at -O3 reports -Wrestrict on "literal" + std::string temporaries inside libstdc++ (GCC bug 105329).
       target_compile_options(${target} PRIVATE -Wno-restrict)
+    endif()
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 13)
+      # GCC 13's -Wdangling-reference flags a returned static reference because another argument was a temporary.
+      target_compile_options(${target} PRIVATE -Wno-dangling-reference)
     endif()
     if(CHOCO_WARNINGS_AS_ERRORS)
       target_compile_options(${target} PRIVATE -Werror)

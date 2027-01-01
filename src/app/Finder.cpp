@@ -562,10 +562,15 @@ FinderOutcome runGameFinder(Options& o, std::string& why, const FinderHost& host
   const auto noDialog = [&](const std::string& reason) {
     if (reason.empty()) return;
     diag::err("[finder] no folder dialog: %s\n", reason.c_str());
-    std::string msg = "No folder dialog is available on this system (" + reason +
+    // SDL's reason can be one very long line, which widens the whole message box: break before its parenthesis.
+    std::string shown = reason;
+    if (const auto paren = shown.find(" ("); paren != std::string::npos) shown[paren] = '\n';
+    std::string msg = "No folder dialog is available on this system (" + shown +
                       ").\n\nAdd a game from the command line instead:\n  openconche --add-game <folder>";
 #if defined(__linux__)
     msg += "\n\nOn Linux the dialog needs the desktop portal or zenity (Ubuntu: sudo apt install zenity).";
+#elif defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__DragonFly__)
+    msg += "\n\nOn BSD the dialog needs the desktop portal or zenity (install the zenity package).";
 #endif
     platform::showWarning("OpenConche", msg);
   };

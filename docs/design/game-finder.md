@@ -205,7 +205,7 @@ overrides the game user folder only).
 variant). An unknown variant is a usage error (exit 2). It never writes the library, so an automated run cannot
 persist a choice.
 
-`--add-game <folder>` is ADD GAME without the screen, for systems with no folder dialog (SDL3 on Linux shows one only
+`--add-game <folder>` is ADD GAME without the screen, for systems with no folder dialog (SDL3 on Linux and the BSDs shows one only
 through the desktop portal or `zenity`; without either, the finder reports the reason in a message box and the
 `[finder] no folder dialog` log line, and names this option). It resolves and detects exactly as the button does,
 stores the folder as an absolute path, registers the game in `games.cfg` and exits: 0 added or already listed, 3 no

@@ -179,7 +179,11 @@ TEST_CASE("VChocolate::update: a decay-enabled shaped chocolate loses life by th
   CHECK(c->decay() == doctest::Approx(95.0f));  // a pause keeps it
   m.mgr.softPause(false);
   CHECK_FALSE(c->hasDecayed());
-  for (int i = 0; i < 20; ++i) m.step(1000);
+  for (int i = 0; i < 18; ++i) m.step(1000);
+  CHECK(c->decay() == doctest::Approx(5.0f));
+  // cross zero with a millisecond to spare: landing on it exactly leaves a remainder only where the compiler fuses the
+  // multiply and the subtract (arm64)
+  m.step(1001);
   CHECK(c->decay() <= 0.0f);
   CHECK_FALSE(c->hasDecayed());  // the fade (400 ms) is running
   CHECK(c->effectCount() == 1);
